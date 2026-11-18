@@ -1,5 +1,5 @@
-import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,7 +17,13 @@ import { SkillChip } from '../../components/WorkerFlowBits';
 import { colors, radius, shadows, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
 import { useAppState } from '../../state/AppContext';
-import { SAMPLE_DATA_NOTE, languages, skillById, workers, type Skill } from '../../data/mockData';
+import { useAuth } from '../../state/AuthProvider';
+import { useProfile } from '../../hooks/useProfile';
+import { useSkills } from '../../hooks/useSkills';
+import { LANGUAGES } from '../../lib/constants';
+import { formatExperience } from '../../lib/format';
+import { toAppError } from '../../lib/errors';
+import type { Skill } from '../../lib/types';
 
 const TAB_CLEARANCE = 120;
 const GO_TO_SKILLS = () => router.push('/worker-tabs/skills');
@@ -43,11 +49,38 @@ function InfoCard({ icon, label, value }: InfoCardProps) {
 }
 
 export default function WorkerProfileScreen() {
-  const { available, setAvailable, selectedSkills, language, setLanguage } = useAppState();
-  const me = workers.find((w) => w.id === 'w1') ?? workers[0];
+  const { language, setLanguage } = useAppState();
+  const { profile: authProfile, signOut } = useAuth();
+  const { profile, loading, setAvailability } = useProfile();
+  const { skills } = useSkills();
+  const [toggleError, setToggleError] = useState<string | null>(null);
 
-  const profileSkillIds = Array.from(new Set([...me.skills, ...selectedSkills]));
-  const profileSkills = profileSkillIds.map(skillById).filter((s): s is Skill => Boolean(s));
+  const worker = profile?.worker;
+  const available = worker?.isAvailable ?? true;
+  const name = authProfile?.fullName?.trim() || profile?.fullName?.trim() || 'Your profile';
+
+  const skillIds = worker?.skillIds ?? [];
+  const profileSkills = skillIds
+    .map((id) => skills.find((s) => s.id === id))
+    .filter((s): s is Skill => Boolean(s));
+
+  const handleToggleAvailable = () => {
+    setToggleError(null);
+    setAvailability(!available, worker?.availabilityWindow ?? 'today').catch((cause: unknown) =>
+      setToggleError(toAppError(cause).message)
+    );
+  };
+
+  if (loading && !profile) {
+    return (
+      <Screen bg={colors.bg}>
+        <View style={styles.loadingBox}>
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.loadingText}>Loading your profile…</Text>
+        </View>
+      </Screen>
+    );
+  }
 
   return (
     <Screen bg={colors.bg}>
@@ -55,17 +88,28 @@ export default function WorkerProfileScreen() {
         {/* Hero header with a subtle weave treatment. */}
         <Animated.View entering={enter.fadeUp()} style={styles.hero}>
           <TextilePattern color={colors.navy} opacity={0.05} count={8} />
-          <ProfileHeader name={me.name} avatarColor={me.avatarColor} available={available} />
+          <ProfileHeader name={name} available={available} onEdit={() => router.push('/profile-edit')} />
         </Animated.View>
 
         {/* Key facts */}
         <Animated.View entering={enter.fadeUp(60)} style={styles.infoGrid}>
-          <InfoCard icon="briefcase" label="Experience" value={`${me.yearsExperience} years`} />
-          <InfoCard icon="location" label="Location" value={me.location} />
-          <InfoCard icon="shirt" label="Preferred work" value="Textile / Garment" />
-          <InfoCard icon="time-outline" label="Shift" value={me.preferredWork} />
+          <InfoCard
+            icon="briefcase"
+            label="Experience"
+            value={formatExperience(worker?.yearsExperience ?? 0)}
+          />
+          <InfoCard icon="location" label="Location" value={profile?.location || 'Not set'} />
+          <InfoCard
+            icon="time-outline"
+            label="Preferred shift"
+            value={worker?.preferredShift || 'No preference'}
+          />
+          <InfoCard
+            icon="call-outline"
+            label="Phone"
+            value={worker?.phone?.trim() || 'Not added'}
+          />
         </Animated.View>
-        <Text style={styles.sampleNote}>Sample profile. {SAMPLE_DATA_NOTE}</Text>
 
         {/* Skills */}
         <Animated.View entering={enter.fadeUp(120)}>
@@ -87,15 +131,53 @@ export default function WorkerProfileScreen() {
         {/* Availability CTA */}
         <Animated.View entering={enter.fadeUp(160)} style={styles.ctaBlock}>
           <SectionHeader title="AVAILABILITY" />
-          <AvailabilityToggle available={available} onToggle={() => setAvailable(!available)} />
+          <AvailabilityToggle available={available} onToggle={handleToggleAvailable} />
+          {toggleError ? (
+            <Text style={styles.toggleError} accessibilityRole="alert">
+              {toggleError}
+            </Text>
+          ) : null}
           <SecondaryButton label="EDIT SKILLS" onPress={GO_TO_SKILLS} style={styles.secondary} />
+        </Animated.View>
+
+        {/* Activity & shortcuts */}
+        <Animated.View entering={enter.fadeUp(180)} style={styles.cardActions}>
+          <SectionHeader title="ACTIVITY" />
+          <SecondaryButton
+            label="MY APPLICATIONS"
+            onPress={() => router.push('/applications')}
+            icon={<Ionicons name="document-text-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="SAVED JOBS"
+            onPress={() => router.push('/saved-jobs')}
+            icon={<Ionicons name="bookmark-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="NOTIFICATIONS"
+            onPress={() => router.push('/notifications')}
+            icon={<Ionicons name="notifications-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="SIGN OUT"
+            onPress={() => {
+              signOut()
+                .catch(() => undefined)
+                .then(() => router.replace('/'));
+            }}
+            icon={<Ionicons name="log-out-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
         </Animated.View>
 
         {/* Language */}
         <Animated.View entering={enter.fadeUp(200)}>
           <SectionHeader title="LANGUAGE" />
           <View style={styles.chipWrap}>
-            {languages.map((lang) => (
+            {LANGUAGES.map((lang) => (
               <FilterChip
                 key={lang.id}
                 label={lang.label}
@@ -118,6 +200,8 @@ const styles = StyleSheet.create({
     paddingBottom: TAB_CLEARANCE,
     gap: spacing.lg,
   },
+  loadingBox: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
+  loadingText: { ...typography.body, color: colors.muted },
   hero: {
     position: 'relative',
     overflow: 'hidden',
@@ -149,7 +233,6 @@ const styles = StyleSheet.create({
   },
   infoLabel: { ...typography.caption, color: colors.muted },
   infoValue: { ...typography.bodyBold, color: colors.dark },
-  sampleNote: { ...typography.caption, color: colors.muted, textAlign: 'center' },
 
   chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   emptySkills: {
@@ -167,6 +250,9 @@ const styles = StyleSheet.create({
   emptySkillsText: { ...typography.label, color: colors.primary },
 
   ctaBlock: { gap: spacing.sm },
+  cardActions: { gap: spacing.sm },
+  fullBtn: { width: '100%' },
+  toggleError: { ...typography.caption, color: colors.danger },
   secondary: { marginTop: spacing.xs },
   languageNote: { ...typography.caption, color: colors.muted, marginTop: spacing.sm },
 });

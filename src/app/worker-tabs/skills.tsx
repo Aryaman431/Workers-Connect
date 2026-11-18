@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -7,20 +7,42 @@ import { PrimaryButton, Screen, SpeakerButton, StatusBadge, TextilePattern } fro
 import { BigSkillCard } from '../../components/WorkerFlowBits';
 import { colors, radius, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { useAppState } from '../../state/AppContext';
-import { skills } from '../../data/mockData';
+import { useProfile } from '../../hooks/useProfile';
+import { useSkills } from '../../hooks/useSkills';
+import { setWorkerSkillIds } from '../../services/skills.service';
+import { toAppError } from '../../lib/errors';
 
 const HINT = 'Tap the skills you know';
 /** Keeps the sticky save bar clear of the floating glass tab bar (64 + inset). */
 const TAB_CLEARANCE = 112;
 
 export default function WorkerSkillsScreen() {
-  const { selectedSkills, toggleSkill } = useAppState();
+  const { profile, refresh } = useProfile();
+  const { skills, loading, error, refetch } = useSkills();
+
+  const [selected, setSelected] = useState<string[]>([]);
+  const [hydrated, setHydrated] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const count = selectedSkills.length;
+  // One-time hydration of the selection from the loaded profile. State
+  // updates live in the microtask (`react-hooks/set-state-in-effect` bans
+  // direct setState on the effect's synchronous path).
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (hydratedRef.current || loading) return;
+    hydratedRef.current = true;
+    const stored = profile?.worker?.skillIds ?? [];
+    queueMicrotask(() => {
+      setSelected(stored);
+      setHydrated(true);
+    });
+  }, [loading, profile]);
 
-  // Brief local success feedback after saving — no backend involved.
+  const count = selected.length;
+
+  // Brief local success feedback after saving.
   useEffect(() => {
     if (!saved) return;
     const timer = setTimeout(() => setSaved(false), 2200);
@@ -28,13 +50,23 @@ export default function WorkerSkillsScreen() {
   }, [saved]);
 
   const handleToggle = (id: string) => {
+    if (saving) return;
     if (saved) setSaved(false);
-    toggleSkill(id);
+    setSaveError(null);
+    setSelected((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]));
   };
 
   const handleSave = () => {
-    if (count === 0) return;
-    setSaved(true);
+    if (count === 0 || saving || !profile) return;
+    setSaving(true);
+    setSaveError(null);
+    setWorkerSkillIds(profile.id, selected)
+      .then(() => refresh())
+      .then(() => {
+        setSaved(true);
+      })
+      .catch((cause: unknown) => setSaveError(toAppError(cause).message))
+      .finally(() => setSaving(false));
   };
 
   return (
@@ -57,17 +89,30 @@ export default function WorkerSkillsScreen() {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.content}
       >
-        <View style={styles.grid}>
-          {skills.map((skill, i) => (
-            <Animated.View key={skill.id} entering={enter.listRow(i)} style={styles.cell}>
-              <BigSkillCard
-                skill={skill}
-                selected={selectedSkills.includes(skill.id)}
-                onPress={() => handleToggle(skill.id)}
-              />
-            </Animated.View>
-          ))}
-        </View>
+        {loading && !hydrated ? (
+          <View style={styles.stateBox}>
+            <ActivityIndicator color={colors.primary} />
+            <Text style={styles.stateText}>Loading skills…</Text>
+          </View>
+        ) : error && skills.length === 0 ? (
+          <View style={styles.stateBox}>
+            <Ionicons name="cloud-offline-outline" size={26} color={colors.muted} />
+            <Text style={styles.stateText}>{error.message}</Text>
+            <PrimaryButton label="TRY AGAIN" onPress={refetch} style={styles.retryBtn} />
+          </View>
+        ) : (
+          <View style={styles.grid}>
+            {skills.map((skill, i) => (
+              <Animated.View key={skill.id} entering={enter.listRow(i)} style={styles.cell}>
+                <BigSkillCard
+                  skill={skill}
+                  selected={selected.includes(skill.id)}
+                  onPress={() => handleToggle(skill.id)}
+                />
+              </Animated.View>
+            ))}
+          </View>
+        )}
       </ScrollView>
 
       {/* Sticky count + save bar. */}
@@ -78,11 +123,22 @@ export default function WorkerSkillsScreen() {
           </Text>
           {saved ? <StatusBadge label="SKILLS SAVED" variant="success" /> : null}
         </View>
+        {saveError ? (
+          <Text style={styles.saveError} accessibilityRole="alert">
+            {saveError}
+          </Text>
+        ) : null}
         <PrimaryButton
-          label={saved ? 'SKILLS SAVED' : 'SAVE SKILLS'}
+          label={saving ? 'SAVING…' : saved ? 'SKILLS SAVED' : 'SAVE SKILLS'}
           onPress={handleSave}
-          disabled={count === 0}
-          icon={saved ? <Ionicons name="checkmark-circle" size={20} color={colors.white} /> : undefined}
+          disabled={count === 0 || saving}
+          icon={
+            saving ? (
+              <ActivityIndicator color={colors.white} />
+            ) : saved ? (
+              <Ionicons name="checkmark-circle" size={20} color={colors.white} />
+            ) : undefined
+          }
         />
       </View>
     </Screen>
@@ -105,6 +161,21 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
   cell: { flexBasis: '47.5%', flexGrow: 1 },
 
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    minHeight: 180,
+    padding: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderStyle: 'dashed',
+  },
+  stateText: { ...typography.body, color: colors.muted, textAlign: 'center' },
+  retryBtn: { marginTop: spacing.sm, paddingHorizontal: spacing.xxl },
+
   saveBar: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
@@ -123,4 +194,5 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   countText: { ...typography.label, color: colors.dark },
+  saveError: { ...typography.caption, color: colors.danger },
 });

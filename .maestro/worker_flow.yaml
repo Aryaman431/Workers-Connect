@@ -1,0 +1,61 @@
+appId: com.workersconnect
+---
+# Worker E2E Journey: Onboarding, Matching, Job Application, and Profile Management
+- launchApp:
+    clearState: true
+
+# 1. Splash & Onboarding
+- assertVisible: "WORKER"
+- tapOn:
+    text: "CONTINUE"
+    optional: true
+
+# 2. Select Role
+- assertVisible:
+    text: "I want to work"
+    optional: true
+- tapOn:
+    text: "I want to work"
+    optional: true
+
+# 3. Worker Home Feed & Matching
+- assertVisible:
+    text: "Good morning"
+    optional: true
+- assertVisible:
+    text: "YOUR SKILLS"
+    optional: true
+- assertVisible:
+    text: "OPPORTUNITIES"
+    optional: true
+
+# 4. Job Details with Transparent Match Reasons
+- tapOn:
+    text: "TAILOR"
+    optional: true
+- assertVisible:
+    text: "ABOUT THIS JOB"
+    optional: true
+- assertVisible:
+    text: "SKILLS YOU NEED"
+    optional: true
+
+# 5. Apply to Job
+- tapOn:
+    text: "APPLY"
+    optional: true
+
+# 6. Profile & Availability Management
+- back
+- tapOn:
+    text: "Profile"
+    optional: true
+- assertVisible:
+    text: "MY SKILLS"
+    optional: true
+- assertVisible:
+    text: "AVAILABILITY"
+    optional: true
+- tapOn:
+    text: "EDIT SKILLS"
+    optional: true

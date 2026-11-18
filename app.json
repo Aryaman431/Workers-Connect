@@ -21,7 +21,8 @@
       "package": "com.aryaman431.workersConnect"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "expo-sqlite"
     ],
     "extra": {
       "router": {},

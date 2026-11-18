@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -16,11 +16,23 @@ import {
   StatusBadge,
   TextilePattern,
 } from '../../components';
-import { HeroStatusBar, SampleCaption, callWorker } from '../../components/EmployerFlowBits';
+import { EmptyState, HeroStatusBar } from '../../components/EmployerFlowBits';
 import { colors, glass, radius, shadows, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { skillById, workers } from '../../data/mockData';
-import { useAppState } from '../../state/AppContext';
+import { useAuth } from '../../state/AuthProvider';
+import { useAsync } from '../../hooks/useAsync';
+import { useSavedWorkers } from '../../hooks/useSaved';
+import { useSkills } from '../../hooks/useSkills';
+import { createReport } from '../../services/reports.service';
+import { fetchWorkerDetail } from './workerDetail.helpers';
+
+const REPORT_REASONS = [
+  'Inappropriate behaviour',
+  'Fake profile',
+  'Spam or scam',
+  'Wrong skills listed',
+  'Other',
+] as const;
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -33,32 +45,91 @@ function initialsOf(name: string) {
 export default function WorkerDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { savedWorkerIds, toggleSaved } = useAppState();
+  const workerId = typeof id === 'string' ? id : '';
 
-  const worker = workers.find((w) => w.id === id);
-  const saved = worker ? savedWorkerIds.includes(worker.id) : false;
+  const { role } = useAuth();
+  const { skills } = useSkills();
+  const { workers: savedList, toggle: toggleSave } = useSavedWorkers();
+
+  const { data: worker, loading, error, refetch } = useAsync(() => fetchWorkerDetail(workerId), [workerId], {
+    enabled: Boolean(workerId),
+  });
+
+  const skillById = useMemo(
+    () => Object.fromEntries(skills.map((skill) => [skill.id, skill])),
+    [skills]
+  );
+
+  const saved = useMemo(
+    () => worker != null && savedList.some((entry) => entry.id === worker.profileId),
+    [savedList, worker]
+  );
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/role');
   };
 
-  if (!worker) {
+  const handleReport = () => {
+    Alert.alert(
+      'Report worker',
+      'Why are you reporting this profile?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        ...REPORT_REASONS.map((reason) => ({
+          text: reason,
+          onPress: () => {
+            createReport({ targetType: 'worker', targetId: workerId, reason })
+              .then(() => Alert.alert('Report submitted', 'Thanks — our team will review this profile.'))
+              .catch((cause: unknown) =>
+                Alert.alert(
+                  'Could not report',
+                  cause instanceof Error ? cause.message : 'Please try again.'
+                )
+              );
+          },
+        })),
+      ],
+      { cancelable: true }
+    );
+  };
+
+  const handleToggleSave = () => {
+    if (!worker) return;
+    toggleSave(worker.profileId).catch((cause: unknown) =>
+      Alert.alert('Could not save', cause instanceof Error ? cause.message : 'Please try again.')
+    );
+  };
+
+  if (loading) {
     return (
       <Screen bg={colors.bg} edges={[]}>
         <View style={[styles.notFound, { paddingTop: insets.top + spacing.xxxl }]}>
-          <View style={styles.notFoundIcon}>
-            <Ionicons name="person-outline" size={44} color={colors.muted} />
-          </View>
-          <Text style={styles.notFoundTitle} accessibilityRole="header">
-            Worker not found
-          </Text>
-          <Text style={styles.notFoundMsg}>This profile is not available right now.</Text>
-          <SecondaryButton label="Go back" onPress={goBack} style={styles.notFoundBtn} />
+          <ActivityIndicator color={colors.primary} size="large" />
         </View>
       </Screen>
     );
   }
+
+  if (error || !worker) {
+    return (
+      <Screen bg={colors.bg} edges={[]}>
+        <View style={[styles.notFound, { paddingTop: insets.top + spacing.xxxl }]}>
+          <EmptyState
+            icon={{ lib: 'Ionicons', name: 'person-outline' }}
+            title={error ? 'Could not load worker' : 'Worker not found'}
+            message={error?.message ?? 'This profile is not available right now.'}
+            actionLabel={error ? 'Try again' : 'Go back'}
+            onAction={() => (error ? refetch() : goBack())}
+          />
+          {!error ? <SecondaryButton label="Go back" onPress={goBack} style={styles.notFoundBtn} /> : null}
+        </View>
+      </Screen>
+    );
+  }
+
+  const name = worker.fullName || 'Worker';
+  const phone = worker.phone;
 
   return (
     <Screen bg={colors.bg} edges={[]}>
@@ -89,32 +160,31 @@ export default function WorkerDetailScreen() {
             <View style={styles.heroBody}>
               <Animated.View entering={enter.fadeUp()}>
                 <View style={styles.heroAvatar}>
-                  <Text style={styles.heroInitials}>{initialsOf(worker.name)}</Text>
+                  <Text style={styles.heroInitials}>{initialsOf(name)}</Text>
                 </View>
               </Animated.View>
 
               <Text style={styles.heroName} accessibilityRole="header">
-                {worker.name}
+                {name}
               </Text>
 
               <View style={styles.badgeRow}>
                 <StatusBadge
-                  label={worker.available ? 'AVAILABLE' : 'BUSY'}
-                  variant={worker.available ? 'success' : 'muted'}
+                  label={worker.isAvailable ? 'AVAILABLE' : 'BUSY'}
+                  variant={worker.isAvailable ? 'success' : 'muted'}
                 />
-                {worker.profileComplete ? (
-                  <StatusBadge label="PROFILE COMPLETE" variant="success" />
-                ) : null}
               </View>
 
               <View style={styles.chipRow}>
                 <View style={styles.heroChip}>
-                  <Ionicons name="navigate-outline" size={14} color={colors.white} />
-                  <Text style={styles.heroChipText}>{worker.distanceKm.toFixed(1)} km away</Text>
+                  <Ionicons name="location-outline" size={14} color={colors.white} />
+                  <Text style={styles.heroChipText}>{worker.location || 'Location not set'}</Text>
                 </View>
                 <View style={styles.heroChip}>
-                  <Ionicons name="location-outline" size={14} color={colors.white} />
-                  <Text style={styles.heroChipText}>{worker.location}</Text>
+                  <Ionicons name="time-outline" size={14} color={colors.white} />
+                  <Text style={styles.heroChipText}>
+                    {worker.availabilityWindow === 'today' ? 'Available today' : 'Available this week'}
+                  </Text>
                 </View>
               </View>
             </View>
@@ -124,28 +194,32 @@ export default function WorkerDetailScreen() {
         {/* Skills */}
         <Animated.View entering={enter.fadeUp(120)} style={styles.section}>
           <SectionHeader title="Skills" />
-          <View style={styles.skillGrid}>
-            {worker.skills.map((skillId) => {
-              const skill = skillById(skillId);
-              if (!skill) return null;
-              return (
-                <View
-                  key={skillId}
-                  style={[
-                    styles.skillCell,
-                    { backgroundColor: `${skill.color}12`, borderColor: `${skill.color}33` },
-                  ]}
-                >
-                  <View style={[styles.skillIcon, { backgroundColor: `${skill.color}1F` }]}>
-                    <AppIcon lib={skill.icon.lib} name={skill.icon.name} size={24} color={skill.color} />
+          {worker.skillIds.length === 0 ? (
+            <Text style={styles.emptyLine}>No skills listed yet.</Text>
+          ) : (
+            <View style={styles.skillGrid}>
+              {worker.skillIds.map((skillId) => {
+                const skill = skillById[skillId];
+                if (!skill) return null;
+                return (
+                  <View
+                    key={skillId}
+                    style={[
+                      styles.skillCell,
+                      { backgroundColor: `${skill.color}12`, borderColor: `${skill.color}33` },
+                    ]}
+                  >
+                    <View style={[styles.skillIcon, { backgroundColor: `${skill.color}1F` }]}>
+                      <AppIcon lib={skill.icon.lib} name={skill.icon.name} size={24} color={skill.color} />
+                    </View>
+                    <Text style={styles.skillLabel} numberOfLines={2}>
+                      {skill.label}
+                    </Text>
                   </View>
-                  <Text style={styles.skillLabel} numberOfLines={2}>
-                    {skill.label}
-                  </Text>
-                </View>
-              );
-            })}
-          </View>
+                );
+              })}
+            </View>
+          )}
         </Animated.View>
 
         {/* Info grid */}
@@ -165,27 +239,27 @@ export default function WorkerDetailScreen() {
                 <Ionicons name="location-outline" size={16} color={colors.primary} />
                 <Text style={styles.infoLabel}>Location</Text>
               </View>
-              <Text style={styles.infoValue}>{worker.location}</Text>
+              <Text style={styles.infoValue}>{worker.location || 'Not set'}</Text>
             </View>
 
             <View style={styles.infoCell}>
               <View style={styles.infoHead}>
                 <Ionicons name="calendar-outline" size={16} color={colors.primary} />
-                <Text style={styles.infoLabel}>Available today</Text>
+                <Text style={styles.infoLabel}>Availability</Text>
               </View>
               <View
                 style={[
                   styles.availPill,
-                  { backgroundColor: worker.available ? colors.successSoft : colors.chipBg },
+                  { backgroundColor: worker.isAvailable ? colors.successSoft : colors.chipBg },
                 ]}
               >
                 <View
-                  style={[styles.availDot, { backgroundColor: worker.available ? colors.success : colors.muted }]}
+                  style={[styles.availDot, { backgroundColor: worker.isAvailable ? colors.success : colors.muted }]}
                 />
                 <Text
-                  style={[styles.availText, { color: worker.available ? colors.success : colors.muted }]}
+                  style={[styles.availText, { color: worker.isAvailable ? colors.success : colors.muted }]}
                 >
-                  {worker.availableToday}
+                  {worker.isAvailable ? 'Available' : 'Not available'}
                 </Text>
               </View>
             </View>
@@ -195,45 +269,68 @@ export default function WorkerDetailScreen() {
                 <Ionicons name="business-outline" size={16} color={colors.primary} />
                 <Text style={styles.infoLabel}>Preferred work</Text>
               </View>
-              <Text style={styles.infoValue}>{worker.preferredWork}</Text>
+              <Text style={styles.infoValue}>{worker.preferredShift || 'Not set'}</Text>
             </View>
           </View>
 
-          <SampleCaption text="Sample profile for demonstration." />
+          {worker.bio ? (
+            <View style={styles.bioBox}>
+              <Text style={styles.bioText}>{worker.bio}</Text>
+            </View>
+          ) : null}
+
+          {phone ? (
+            <View style={styles.contactBox}>
+              <Ionicons name="call-outline" size={16} color={colors.primary} />
+              <Text style={styles.contactText}>{phone}</Text>
+            </View>
+          ) : (
+            <Text style={styles.contactHint}>Apply to your job to see contact details.</Text>
+          )}
         </Animated.View>
       </ScrollView>
 
-      {/* Sticky call / save bar */}
+      {/* Sticky report / save bar */}
       <GlassSurface
         tone="light"
         emphasis="strong"
         intensity={glass.intensityHigh}
         style={[styles.ctaBar, { paddingBottom: insets.bottom > 0 ? insets.bottom + spacing.sm : spacing.lg }]}
       >
-        <PrimaryButton
-          label="CALL WORKER"
-          onPress={() => callWorker(worker)}
-          icon={<Ionicons name="call" size={20} color={colors.white} />}
-          style={styles.callAction}
+        <SecondaryButton
+          label="REPORT"
+          onPress={handleReport}
+          icon={<Ionicons name="flag-outline" size={18} color={colors.primary} />}
+          style={styles.reportAction}
         />
-        <Animated.View
-          key={saved ? 'saved' : 'save'}
-          entering={enter.fade()}
-          style={styles.saveWrap}
-        >
-          <SecondaryButton
+        {role === 'employer' ? (
+          <PrimaryButton
             label={saved ? 'SAVED' : 'SAVE'}
-            onPress={() => toggleSaved(worker.id)}
+            onPress={handleToggleSave}
             icon={
               <Ionicons
                 name={saved ? 'bookmark' : 'bookmark-outline'}
                 size={18}
-                color={colors.primary}
+                color={colors.white}
               />
             }
-            style={styles.saveInner}
+            style={styles.saveAction}
           />
-        </Animated.View>
+        ) : (
+          <PrimaryButton
+            label={phone ? 'CALL' : 'NO CONTACT'}
+            disabled={!phone}
+            onPress={() => {
+              if (!phone) return;
+              const tel = `tel:${phone.replace(/\s+/g, '')}`;
+              import('expo-linking')
+                .then(({ openURL }) => openURL(tel))
+                .catch(() => Alert.alert('Call', `Dial ${phone} from your phone app.`));
+            }}
+            icon={<Ionicons name="call" size={18} color={colors.white} />}
+            style={styles.saveAction}
+          />
+        )}
       </GlassSurface>
     </Screen>
   );
@@ -298,6 +395,7 @@ const styles = StyleSheet.create({
   },
   heroChipText: { ...typography.caption, color: colors.white, fontWeight: '700' },
   section: { paddingHorizontal: spacing.lg, marginTop: spacing.xl },
+  emptyLine: { ...typography.caption, color: colors.muted },
   skillGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -351,6 +449,26 @@ const styles = StyleSheet.create({
   },
   availDot: { width: 8, height: 8, borderRadius: 4 },
   availText: { ...typography.caption, fontWeight: '800' },
+  bioBox: {
+    marginTop: spacing.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.lg,
+  },
+  bioText: { ...typography.body, color: colors.dark },
+  contactBox: {
+    marginTop: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    backgroundColor: colors.primarySoft,
+    borderRadius: radius.md,
+    padding: spacing.md,
+  },
+  contactText: { ...typography.bodyBold, color: colors.primaryDark },
+  contactHint: { ...typography.caption, color: colors.muted, marginTop: spacing.md, textAlign: 'center' },
   ctaBar: {
     flexDirection: 'row',
     gap: spacing.md,
@@ -358,22 +476,8 @@ const styles = StyleSheet.create({
     paddingTop: spacing.lg,
     ...shadows.elevated,
   },
-  callAction: { flex: 1.6, paddingHorizontal: spacing.md, minHeight: 56 },
-  saveWrap: { flex: 1 },
-  saveInner: { width: '100%', minHeight: 56, paddingHorizontal: spacing.md },
+  reportAction: { flex: 1, paddingHorizontal: spacing.md, minHeight: 56 },
+  saveAction: { flex: 1, paddingHorizontal: spacing.md, minHeight: 56 },
   notFound: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.xl, gap: spacing.md },
-  notFoundIcon: {
-    width: 92,
-    height: 92,
-    borderRadius: 46,
-    backgroundColor: colors.chipBg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: spacing.sm,
-  },
-  notFoundTitle: { ...typography.h2, fontSize: 21, color: colors.dark, textAlign: 'center' },
-  notFoundMsg: { ...typography.body, color: colors.muted, textAlign: 'center' },
   notFoundBtn: { marginTop: spacing.sm, paddingHorizontal: spacing.xxl },
 });

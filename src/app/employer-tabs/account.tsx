@@ -1,5 +1,5 @@
 import React from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -12,21 +12,35 @@ import {
   SecondaryButton,
   SpeakerButton,
 } from '../../components';
-import { EmployerMark, SampleCaption } from '../../components/EmployerFlowBits';
+import { EmployerMark } from '../../components/EmployerFlowBits';
 import { colors, radius, shadows, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { SAMPLE_DATA_NOTE, languages } from '../../data/mockData';
+import { LANGUAGES } from '../../lib/constants';
 import { useAppState } from '../../state/AppContext';
+import { useAuth } from '../../state/AuthProvider';
+import { useProfile } from '../../hooks/useProfile';
 
 /** Keeps the last card clear of the floating tab bar (64 + inset). */
 const TAB_BAR_CLEARANCE = 112;
 
 export default function EmployerAccountScreen() {
-  const { language, setLanguage, setRole } = useAppState();
+  const { language, setLanguage } = useAppState();
+  const { session, signOut } = useAuth();
+  const { profile, loading, error, refresh } = useProfile();
 
-  const switchToWorker = () => {
-    setRole('worker');
-    router.replace('/worker-tabs/home');
+  const employer = profile?.employer;
+  const companyName = employer?.companyName?.trim() || profile?.fullName || 'Your company';
+  const initials = companyName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0]?.toUpperCase() ?? '')
+    .join('');
+
+  const handleSignOut = () => {
+    signOut()
+      .catch(() => undefined)
+      .then(() => router.replace('/'));
   };
 
   return (
@@ -34,16 +48,65 @@ export default function EmployerAccountScreen() {
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
         {/* Employer identity */}
         <Animated.View entering={enter.fadeUp()} style={styles.identity}>
-          <EmployerMark size={84} initials="ST" />
+          <EmployerMark size={84} initials={initials || 'EC'} />
           <Text style={styles.name} accessibilityRole="header">
-            Shakti Staffing
+            {companyName}
           </Text>
           <Text style={styles.role}>Employer Account</Text>
-          <SampleCaption text="Sample account for demonstration." />
+          {profile?.location ? <Text style={styles.meta}>{profile.location}</Text> : null}
+          {session?.user?.email ? <Text style={styles.meta}>{session.user.email}</Text> : null}
+        </Animated.View>
+
+        {loading ? (
+          <View style={styles.stateBox}>
+            <ActivityIndicator color={colors.primary} />
+          </View>
+        ) : error ? (
+          <Text style={styles.errorText}>{error.message}</Text>
+        ) : null}
+
+        {/* Account actions */}
+        <Animated.View entering={enter.fadeUp(100)} style={[styles.card, shadows.card]}>
+          <View style={styles.headRow}>
+            <View style={styles.headFlex}>
+              <SectionHeader title="Account" />
+            </View>
+            <SpeakerButton label="Account options" />
+          </View>
+          <SecondaryButton
+            label="EDIT COMPANY"
+            onPress={() => router.push('/company')}
+            icon={<AppIcon lib="Ionicons" name="business-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="POST A JOB"
+            onPress={() => router.push('/job-edit/new')}
+            icon={<AppIcon lib="Ionicons" name="add-circle-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="MY JOBS"
+            onPress={() => router.push('/employer-tabs/jobs')}
+            icon={<AppIcon lib="Ionicons" name="briefcase-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="NOTIFICATIONS"
+            onPress={() => router.push('/notifications')}
+            icon={<AppIcon lib="Ionicons" name="notifications-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
+          <SecondaryButton
+            label="SIGN OUT"
+            onPress={handleSignOut}
+            icon={<AppIcon lib="Ionicons" name="log-out-outline" size={18} color={colors.primary} />}
+            style={styles.fullBtn}
+          />
         </Animated.View>
 
         {/* Language */}
-        <Animated.View entering={enter.fadeUp(100)} style={[styles.card, shadows.card]}>
+        <Animated.View entering={enter.fadeUp(180)} style={[styles.card, shadows.card]}>
           <View style={styles.headRow}>
             <View style={styles.headFlex}>
               <SectionHeader title="Language" />
@@ -51,7 +114,7 @@ export default function EmployerAccountScreen() {
             <SpeakerButton label="Language options" />
           </View>
           <View style={styles.chipRow}>
-            {languages.map((lang) => (
+            {LANGUAGES.map((lang) => (
               <View key={lang.id} style={styles.chipHit}>
                 <FilterChip
                   label={lang.label}
@@ -63,32 +126,25 @@ export default function EmployerAccountScreen() {
           </View>
         </Animated.View>
 
-        {/* Role mode */}
-        <Animated.View entering={enter.fadeUp(180)} style={[styles.card, shadows.card]}>
+        {/* About */}
+        <Animated.View entering={enter.fadeUp(260)} style={[styles.card, shadows.card]}>
           <View style={styles.roleRow}>
             <View style={styles.roleIcon}>
               <MaterialCommunityIcons name="factory" size={26} color={colors.primary} />
             </View>
             <View style={styles.roleCopy}>
-              <Text style={styles.roleTitle}>Using as EMPLOYER</Text>
-              <Text style={styles.roleSub}>Switch modes any time.</Text>
+              <Text style={styles.roleTitle}>Worker Connect</Text>
+              <Text style={styles.roleSub}>Find the right worker. Find work faster.</Text>
             </View>
           </View>
           <SecondaryButton
-            label="Switch to Worker"
-            onPress={switchToWorker}
-            icon={<AppIcon lib="Ionicons" name="swap-horizontal" size={18} color={colors.primary} />}
+            label="Refresh profile"
+            onPress={() => {
+              refresh().catch(() => undefined);
+            }}
+            icon={<AppIcon lib="Ionicons" name="refresh-outline" size={18} color={colors.primary} />}
             style={styles.fullBtn}
           />
-        </Animated.View>
-
-        {/* About */}
-        <Animated.View entering={enter.fadeUp(260)} style={[styles.card, shadows.card]}>
-          <Text style={styles.aboutTitle} accessibilityRole="header">
-            Worker Connect
-          </Text>
-          <Text style={styles.aboutBody}>Find the right worker. Find work faster.</Text>
-          <Text style={styles.aboutNote}>{SAMPLE_DATA_NOTE}</Text>
           <Text style={styles.aboutTiny}>Prototype for societal impact project (SDG 8)</Text>
         </Animated.View>
       </ScrollView>
@@ -99,8 +155,11 @@ export default function EmployerAccountScreen() {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.xl, paddingBottom: TAB_BAR_CLEARANCE, gap: spacing.xl },
   identity: { alignItems: 'center', gap: spacing.xs },
-  name: { ...typography.h2, color: colors.dark, marginTop: spacing.sm },
+  name: { ...typography.h2, color: colors.dark, marginTop: spacing.sm, textAlign: 'center' },
   role: { ...typography.label, color: colors.primary, fontWeight: '700' },
+  meta: { ...typography.caption, color: colors.muted },
+  stateBox: { alignItems: 'center', paddingVertical: spacing.md },
+  errorText: { ...typography.caption, color: colors.danger, textAlign: 'center' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.xl,
@@ -126,8 +185,5 @@ const styles = StyleSheet.create({
   roleTitle: { ...typography.bodyBold, color: colors.dark },
   roleSub: { ...typography.caption, color: colors.muted },
   fullBtn: { width: '100%' },
-  aboutTitle: { ...typography.h3, color: colors.dark },
-  aboutBody: { ...typography.body, color: colors.dark },
-  aboutNote: { ...typography.caption, color: colors.muted },
-  aboutTiny: { ...typography.caption, fontSize: 11, color: colors.muted, marginTop: spacing.xs },
+  aboutTiny: { ...typography.caption, fontSize: 11, color: colors.muted, marginTop: spacing.xs, textAlign: 'center' },
 });

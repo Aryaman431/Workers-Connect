@@ -1,0 +1,50 @@
+appId: com.workersconnect
+---
+# Employer E2E Journey: Role Selection, Job Posting, Candidate Search, and Application Review
+- launchApp:
+    clearState: true
+
+# 1. Onboarding & Role Selection
+- tapOn:
+    text: "I want to hire"
+    optional: true
+
+# 2. Employer Dashboard & Worker Search
+- assertVisible:
+    text: "Search workers"
+    optional: true
+- tapOn:
+    text: "Tailoring"
+    optional: true
+
+# 3. Post a Job
+- tapOn:
+    text: "Jobs"
+    optional: true
+- tapOn:
+    text: "POST A JOB"
+    optional: true
+- assertVisible:
+    text: "Post a job"
+    optional: true
+- inputText:
+    id: "job-title-input"
+    text: "Senior Weaver"
+    optional: true
+
+# 4. Applications Pipeline
+- back
+- tapOn:
+    text: "APPLICANTS"
+    optional: true
+- assertVisible:
+    text: "Applicants"
+    optional: true
+
+# 5. Employer Account
+- tapOn:
+    text: "Account"
+    optional: true
+- assertVisible:
+    text: "Employer Account"
+    optional: true

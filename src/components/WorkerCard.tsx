@@ -5,7 +5,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { usePressScale } from '../theme/motion';
-import { skillById, type Worker } from '../data/mockData';
+import { skillById } from '../data/mockData';
+import type { Worker } from '../lib/types';
 import { AppIcon } from './AppIcon';
 import { Avatar } from './Avatar';
 import { StatusBadge } from './StatusBadge';
@@ -36,7 +37,8 @@ export function WorkerCard({ worker, onPressView, compact = false }: Props) {
             {worker.name}
           </Text>
           <Text style={styles.meta} numberOfLines={1}>
-            {worker.yearsExperience} yrs · {worker.distanceKm.toFixed(1)} km · {worker.location}
+            {worker.yearsExperience} yrs
+            {worker.distanceKm != null ? ` · ${worker.distanceKm.toFixed(1)} km` : ''} · {worker.location}
           </Text>
         </View>
         <StatusBadge

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 
@@ -14,18 +14,60 @@ import {
 import { AvailabilityRing } from '../components/WorkerFlowBits';
 import { colors, radius, spacing, typography } from '../theme';
 import { enter } from '../theme/motion';
-import { useAppState } from '../state/AppContext';
+import { useProfile } from '../hooks/useProfile';
+import { toAppError } from '../lib/errors';
+import type { AvailabilityWindow } from '../lib/types';
 
-type Range = 'today' | 'week';
+type Range = AvailabilityWindow;
 
 /** Worker availability — pushed from worker home on the root stack. */
 export default function AvailabilityScreen() {
-  const { available, setAvailable } = useAppState();
+  const { profile, loading, setAvailability } = useProfile();
+  const worker = profile?.worker;
+
+  const [available, setAvailable] = useState(true);
   const [range, setRange] = useState<Range>('today');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // One-time hydration from the loaded profile; updates live in a microtask
+  // (`react-hooks/set-state-in-effect` bans direct setState on the effect path).
+  const hydratedRef = useRef(false);
+  useEffect(() => {
+    if (hydratedRef.current || loading) return;
+    hydratedRef.current = true;
+    const nextAvailable = worker?.isAvailable ?? true;
+    const nextWindow = worker?.availabilityWindow ?? 'today';
+    queueMicrotask(() => {
+      setAvailable(nextAvailable);
+      setRange(nextWindow);
+    });
+  }, [loading, worker]);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/worker-tabs/home');
+  };
+
+  const persist = (nextAvailable: boolean, nextRange: Range) => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    setAvailability(nextAvailable, nextRange)
+      .catch((cause: unknown) => setError(toAppError(cause).message))
+      .finally(() => setBusy(false));
+  };
+
+  const handleToggle = () => {
+    const next = !available;
+    setAvailable(next); // optimistic — reconciled by the refresh inside setAvailability
+    persist(next, range);
+  };
+
+  const handleRange = (next: Range) => {
+    if (next === range) return;
+    setRange(next);
+    persist(available, next);
   };
 
   return (
@@ -57,19 +99,21 @@ export default function AvailabilityScreen() {
 
         {/* Primary toggle. */}
         <Animated.View entering={enter.fadeUp(120)}>
-          <AvailabilityToggle available={available} onToggle={() => setAvailable(!available)} />
+          <AvailabilityToggle available={available} onToggle={handleToggle} />
+          {busy ? <ActivityIndicator style={styles.spin} color={colors.primary} /> : null}
+          {error ? (
+            <Text style={styles.error} accessibilityRole="alert">
+              {error}
+            </Text>
+          ) : null}
         </Animated.View>
 
-        {/* Quick range chips — visual state only in this prototype. */}
+        {/* Quick range chips — persisted as the worker's availability window. */}
         <Animated.View entering={enter.fadeUp(200)} style={styles.rangeBlock}>
           <Text style={styles.rangeLabel}>HOW LONG?</Text>
           <View style={styles.rangeRow}>
-            <FilterChip
-              label="Available today"
-              active={range === 'today'}
-              onPress={() => setRange('today')}
-            />
-            <FilterChip label="This week" active={range === 'week'} onPress={() => setRange('week')} />
+            <FilterChip label="Available today" active={range === 'today'} onPress={() => handleRange('today')} />
+            <FilterChip label="This week" active={range === 'week'} onPress={() => handleRange('week')} />
           </View>
         </Animated.View>
       </ScrollView>
@@ -92,6 +136,8 @@ const styles = StyleSheet.create({
     maxWidth: 300,
     marginTop: spacing.xs,
   },
+  spin: { marginTop: spacing.sm, alignSelf: 'center' },
+  error: { ...typography.caption, color: colors.danger, textAlign: 'center', marginTop: spacing.xs },
 
   rangeBlock: {
     backgroundColor: colors.surface,

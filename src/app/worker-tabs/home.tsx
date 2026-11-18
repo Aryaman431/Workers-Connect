@@ -1,5 +1,5 @@
-import React, { useEffect } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
@@ -16,17 +16,30 @@ import {
 import { OpportunityCard } from '../../components/WorkerFlowBits';
 import { colors, radius, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { useAppState } from '../../state/AppContext';
-import { opportunities, skillById, workers, type Skill } from '../../data/mockData';
+import { useAuth } from '../../state/AuthProvider';
+import { useProfile } from '../../hooks/useProfile';
+import { useJobs } from '../../hooks/useJobs';
+import { useSkills } from '../../hooks/useSkills';
+import { toAppError } from '../../lib/errors';
+import type { Skill } from '../../lib/types';
 
 const TAB_CLEARANCE = 112;
 
 export default function WorkerHomeScreen() {
-  const { available, setAvailable, selectedSkills } = useAppState();
-  const me = workers.find((w) => w.id === 'w1') ?? workers[0];
+  const { profile: authProfile } = useAuth();
+  const { profile, setAvailability } = useProfile();
+  const { skills } = useSkills();
+  const { jobs, loading, error, refetch } = useJobs({});
 
-  // Fallback to the mock worker's skills until the user picks their own.
-  const skillIds = selectedSkills.length > 0 ? selectedSkills : me.skills;
+  const worker = profile?.worker;
+  const available = worker?.isAvailable ?? true;
+  const [toggling, setToggling] = useState(false);
+  const [toggleError, setToggleError] = useState<string | null>(null);
+
+  const name = authProfile?.fullName?.trim() || profile?.fullName?.trim() || 'there';
+
+  const skillIds = worker?.skillIds ?? [];
+  const skillById = (id: string): Skill | undefined => skills.find((s) => s.id === id);
   const displaySkills = skillIds.map(skillById).filter((s): s is Skill => Boolean(s));
 
   // Gentle green dot pulse while available.
@@ -53,6 +66,17 @@ export default function WorkerHomeScreen() {
 
   const goToSkills = () => router.push('/worker-tabs/skills');
 
+  // Availability mutation — state updates live in the promise callbacks
+  // (`react-hooks/set-state-in-effect` forbids them on the effect path).
+  const handleToggleAvailable = () => {
+    if (toggling) return;
+    setToggling(true);
+    setToggleError(null);
+    setAvailability(!available, worker?.availabilityWindow ?? 'today')
+      .catch((cause: unknown) => setToggleError(toAppError(cause).message))
+      .finally(() => setToggling(false));
+  };
+
   return (
     <Screen bg={colors.bg}>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
@@ -63,7 +87,7 @@ export default function WorkerHomeScreen() {
             <View style={styles.headerText}>
               <Text style={styles.greeting}>Good morning</Text>
               <Text style={styles.name} accessibilityRole="header">
-                {me.name}
+                {name}
               </Text>
             </View>
             <Pressable
@@ -73,14 +97,20 @@ export default function WorkerHomeScreen() {
               hitSlop={8}
               style={({ pressed }) => [styles.avatarBtn, pressed && styles.pressedSm]}
             >
-              <Avatar name={me.name} color={me.avatarColor} size="md" online={available} />
+              <Avatar name={name} size="md" online={available} />
             </Pressable>
           </View>
         </Animated.View>
 
         {/* Hero: availability is the visual anchor of this screen. */}
         <Animated.View entering={enter.fadeUp(60)}>
-          <AvailabilityToggle available={available} onToggle={() => setAvailable(!available)} />
+          <AvailabilityToggle available={available} onToggle={handleToggleAvailable} />
+          {toggling ? <ActivityIndicator style={styles.toggleSpin} color={colors.primary} /> : null}
+          {toggleError ? (
+            <Text style={styles.toggleError} accessibilityRole="alert">
+              {toggleError}
+            </Text>
+          ) : null}
         </Animated.View>
 
         {/* Live status strip — also the entry point to the availability screen. */}
@@ -117,7 +147,7 @@ export default function WorkerHomeScreen() {
                 <SkillCard skill={skill} selected onPress={goToSkills} />
               </View>
             ))}
-            {selectedSkills.length === 0 ? (
+            {displaySkills.length === 0 ? (
               <Pressable
                 onPress={goToSkills}
                 accessibilityRole="button"
@@ -133,19 +163,41 @@ export default function WorkerHomeScreen() {
           </ScrollView>
         </View>
 
-        {/* Nearby opportunities */}
+        {/* Opportunities feed */}
         <View>
-          <SectionHeader title="NEARBY OPPORTUNITIES" />
-          <View style={styles.oppList}>
-            {opportunities.map((opp, i) => (
-              <Animated.View key={opp.id} entering={enter.listRow(i)}>
-                <OpportunityCard
-                  opportunity={opp}
-                  onPress={() => router.push(`/job/${opp.id}`)}
-                />
-              </Animated.View>
-            ))}
-          </View>
+          <SectionHeader title="OPPORTUNITIES" action="Refresh" onAction={refetch} />
+          {loading ? (
+            <View style={styles.stateBox}>
+              <ActivityIndicator color={colors.primary} />
+              <Text style={styles.stateText}>Loading opportunities…</Text>
+            </View>
+          ) : error ? (
+            <View style={styles.stateBox}>
+              <Ionicons name="cloud-offline-outline" size={26} color={colors.muted} />
+              <Text style={styles.stateText}>{error.message}</Text>
+              <Pressable
+                onPress={refetch}
+                accessibilityRole="button"
+                accessibilityLabel="Retry loading opportunities"
+                style={({ pressed }) => [styles.retryBtn, pressed && { opacity: 0.7 }]}
+              >
+                <Text style={styles.retryText}>TRY AGAIN</Text>
+              </Pressable>
+            </View>
+          ) : jobs.length === 0 ? (
+            <View style={styles.stateBox}>
+              <Ionicons name="briefcase-outline" size={26} color={colors.muted} />
+              <Text style={styles.stateText}>No open jobs right now. Check back soon.</Text>
+            </View>
+          ) : (
+            <View style={styles.oppList}>
+              {jobs.map((job, i) => (
+                <Animated.View key={job.id} entering={enter.listRow(i)}>
+                  <OpportunityCard opportunity={job} onPress={() => router.push(`/job/${job.id}`)} />
+                </Animated.View>
+              ))}
+            </View>
+          )}
         </View>
       </ScrollView>
     </Screen>
@@ -177,6 +229,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   pressedSm: { opacity: 0.7, transform: [{ scale: 0.97 }] },
+  toggleSpin: { marginTop: spacing.sm, alignSelf: 'center' },
+  toggleError: { ...typography.caption, color: colors.danger, textAlign: 'center', marginTop: spacing.xs },
 
   liveRow: {
     flexDirection: 'row',
@@ -222,4 +276,27 @@ const styles = StyleSheet.create({
   emptyText: { ...typography.label, color: colors.primary, textAlign: 'center' },
 
   oppList: { gap: spacing.md },
+  stateBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    minHeight: 120,
+    padding: spacing.lg,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderStyle: 'dashed',
+  },
+  stateText: { ...typography.body, color: colors.muted, textAlign: 'center' },
+  retryBtn: {
+    minHeight: 44,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: spacing.xs,
+  },
+  retryText: { ...typography.label, color: colors.white, fontWeight: '800' },
 });

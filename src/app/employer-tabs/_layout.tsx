@@ -1,14 +1,23 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Tabs, router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassTabBar } from '../../components';
+import { useAuth } from '../../state/AuthProvider';
 import { colors, typography } from '../../theme';
 
-/** Employer mode tab bar — Search, Saved, Profile. */
+/** Employer mode tab bar — Search, Jobs, Saved, Profile. */
 export default function EmployerTabsLayout() {
   const insets = useSafeAreaInsets();
+  const { status, role } = useAuth();
+
+  // Only employers may stay in this tab group; everyone else bounces to /role.
+  useEffect(() => {
+    if (status === 'ready' && role !== 'employer') {
+      router.replace('/role');
+    }
+  }, [status, role]);
 
   return (
     <Tabs
@@ -39,6 +48,16 @@ export default function EmployerTabsLayout() {
           title: 'Search',
           tabBarAccessibilityLabel: 'Search workers',
           tabBarIcon: ({ color }) => <Ionicons name="search" size={24} color={color} />,
+        }}
+      />
+      <Tabs.Screen
+        name="jobs"
+        options={{
+          title: 'Jobs',
+          tabBarAccessibilityLabel: 'My job posts',
+          tabBarIcon: ({ color, focused }) => (
+            <Ionicons name={focused ? 'briefcase' : 'briefcase-outline'} size={24} color={color} />
+          ),
         }}
       />
       <Tabs.Screen

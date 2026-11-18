@@ -1,33 +1,48 @@
-import React from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import React, { useMemo } from 'react';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated from 'react-native-reanimated';
 
 import { AppHeader, Screen } from '../../components';
-import { EmptyState, EmployerWorkerCard, SampleCaption } from '../../components/EmployerFlowBits';
+import { EmptyState, EmployerWorkerCard } from '../../components/EmployerFlowBits';
 import { colors, spacing } from '../../theme';
 import { enter } from '../../theme/motion';
-import { workers } from '../../data/mockData';
-import { useAppState } from '../../state/AppContext';
+import { useSavedWorkers } from '../../hooks/useSaved';
 
 /** Keeps the last card clear of the floating tab bar (64 + inset). */
 const TAB_BAR_CLEARANCE = 112;
 
 export default function EmployerSavedScreen() {
-  const { savedWorkerIds, toggleSaved } = useAppState();
-  const savedWorkers = workers.filter((worker) => savedWorkerIds.includes(worker.id));
+  const { workers, loading, error, toggle, refetch } = useSavedWorkers();
+  const savedIds = useMemo(() => new Set(workers.map((worker) => worker.id)), [workers]);
+
+  const handleToggle = (workerId: string) => {
+    toggle(workerId).catch(() => undefined);
+  };
 
   return (
     <Screen bg={colors.bg} edges={['top']}>
       <Animated.View entering={enter.fadeUp()}>
         <AppHeader
           title="Saved workers"
-          subtitle={`${savedWorkers.length} ${savedWorkers.length === 1 ? 'worker' : 'workers'} saved`}
+          subtitle={`${workers.length} ${workers.length === 1 ? 'worker' : 'workers'} saved`}
         />
       </Animated.View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {savedWorkers.length === 0 ? (
+        {loading ? (
+          <View style={styles.stateBox}>
+            <ActivityIndicator color={colors.primary} size="large" />
+          </View>
+        ) : error ? (
+          <EmptyState
+            icon={{ lib: 'Ionicons', name: 'cloud-offline-outline' }}
+            title="Could not load saved workers"
+            message={error.message}
+            actionLabel="Try again"
+            onAction={refetch}
+          />
+        ) : workers.length === 0 ? (
           <EmptyState
             icon={{ lib: 'Ionicons', name: 'bookmark' }}
             title="No saved workers yet"
@@ -37,17 +52,16 @@ export default function EmployerSavedScreen() {
           />
         ) : (
           <Animated.View entering={enter.fadeUp(80)} style={styles.list}>
-            {savedWorkers.map((worker, index) => (
+            {workers.map((worker, index) => (
               <EmployerWorkerCard
                 key={worker.id}
                 worker={worker}
                 index={index}
-                saved
-                onToggleSave={() => toggleSaved(worker.id)}
+                saved={savedIds.has(worker.id)}
+                onToggleSave={() => handleToggle(worker.id)}
                 onView={() => router.push(`/worker/${worker.id}`)}
               />
             ))}
-            <SampleCaption text="Sample profiles for demonstration." />
           </Animated.View>
         )}
       </ScrollView>
@@ -58,4 +72,5 @@ export default function EmployerSavedScreen() {
 const styles = StyleSheet.create({
   scroll: { paddingHorizontal: spacing.lg, paddingTop: spacing.sm, paddingBottom: TAB_BAR_CLEARANCE },
   list: { gap: spacing.lg },
+  stateBox: { paddingVertical: spacing.xxxl, alignItems: 'center' },
 });

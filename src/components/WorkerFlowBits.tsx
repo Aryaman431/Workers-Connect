@@ -21,7 +21,8 @@ import { AppIcon } from './AppIcon';
 import { StatusBadge } from './StatusBadge';
 import { colors, iconSizes, radius, shadows, spacing, typography } from '../theme';
 import { motion, usePressScale } from '../theme/motion';
-import { skillById, type Opportunity, type Skill } from '../data/mockData';
+import { skillById } from '../data/mockData';
+import type { Opportunity, Skill } from '../lib/types';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -194,7 +195,7 @@ export function OpportunityCard({ opportunity, onPress }: OpportunityCardProps) 
       onPressIn={press.onPressIn}
       onPressOut={press.onPressOut}
       accessibilityRole="button"
-      accessibilityLabel={`${role} at ${factory}, ${location}, ${distanceKm} kilometres away, ₹${salaryMin} to ${salaryMax} per month, ${vacancies} vacancies`}
+      accessibilityLabel={`${role} at ${factory}, ${location}${distanceKm != null ? `, ${distanceKm} kilometres away` : ''}, ₹${salaryMin} to ${salaryMax} per month, ${vacancies} vacancies`}
       style={[styles.oppCard, shadows.card, press.style]}
     >
       {/* Row 1 — mark, title block, hiring badge */}
@@ -224,7 +225,7 @@ export function OpportunityCard({ opportunity, onPress }: OpportunityCardProps) 
         <View style={styles.oppLocation}>
           <Ionicons name="location" size={14} color={colors.textileBlue} />
           <Text style={styles.oppLocationText} numberOfLines={1}>
-            {`${district} · ${distanceKm} km`}
+            {distanceKm != null ? `${district} · ${distanceKm} km` : district}
           </Text>
         </View>
         <Text style={styles.oppSalary} numberOfLines={1}>

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -15,11 +15,14 @@ import {
   TextilePattern,
   ThreadDivider,
 } from '../../components';
-import { EmployerMark, HeroStatusBar, callWorker } from '../../components/EmployerFlowBits';
+import { HeroStatusBar, callWorker } from '../../components/EmployerFlowBits';
 import { SkillChip } from '../../components/WorkerFlowBits';
+import { MatchReasons } from '../../components/MatchReasons';
 import { colors, glass, radius, shadows, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { jobById, skillById } from '../../data/mockData';
+import { jobById, skillById as mockSkillById } from '../../data/mockData';
+import { useJob } from '../../hooks/useJob';
+import { useSkills } from '../../hooks/useSkills';
 
 function initialsOf(name: string) {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -40,12 +43,68 @@ type Fact = {
 export default function JobDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const job = jobById(id);
+  const jobId = typeof id === 'string' ? id : '';
+
+  const { job: hookJob, match, loading, saved, apply, toggleSave } = useJob(jobId);
+  const { skills: catalogueSkills } = useSkills();
+
+  const [applying, setApplying] = useState(false);
+  const [savingJob, setSavingJob] = useState(false);
+
+  // Fallback to mock data if the ID matches mock data or during offline demo
+  const job = hookJob ?? jobById(jobId);
+
+  const resolveSkill = (skillId: string) => {
+    return catalogueSkills.find((s) => s.id === skillId) ?? mockSkillById(skillId);
+  };
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace('/role');
   };
+
+  const handleApply = async () => {
+    if (applying) return;
+    setApplying(true);
+    try {
+      if (hookJob) {
+        await apply();
+        Alert.alert('Application submitted', 'The employer has been notified and will review your profile.');
+      } else {
+        Alert.alert('Application sent', `${job?.contact.name ?? 'The employer'} will call you back.`);
+      }
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : 'Please try again.';
+      Alert.alert('Application note', msg);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  const handleToggleSave = async () => {
+    if (savingJob) return;
+    setSavingJob(true);
+    try {
+      const isNowSaved = await toggleSave();
+      Alert.alert(isNowSaved ? 'Job saved' : 'Job removed from saved');
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : 'Could not update saved jobs.';
+      Alert.alert('Note', msg);
+    } finally {
+      setSavingJob(false);
+    }
+  };
+
+  if (loading && !job) {
+    return (
+      <Screen bg={colors.bg} edges={[]}>
+        <View style={[styles.notFound, { paddingTop: insets.top + spacing.xxxl }]}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <Text style={styles.notFoundMsg}>Loading job details…</Text>
+        </View>
+      </Screen>
+    );
+  }
 
   if (!job) {
     return (
@@ -70,9 +129,9 @@ export default function JobDetailScreen() {
     { key: 'type', icon: 'briefcase-outline', label: 'Employment type', value: job.employmentType },
     { key: 'experience', icon: 'hourglass-outline', label: 'Experience', value: job.experience },
     { key: 'vacancies', icon: 'people-outline', label: 'Vacancies', value: `${job.vacancies} openings` },
-    { key: 'hours', icon: 'time-outline', label: 'Working hours', value: job.workingHours },
-    { key: 'shift', icon: 'swap-horizontal-outline', label: 'Shift', value: job.shift },
-    { key: 'distance', icon: 'location-outline', label: 'Distance', value: `${job.distanceKm} km away` },
+    { key: 'hours', icon: 'time-outline', label: 'Working hours', value: job.workingHours || 'Standard' },
+    { key: 'shift', icon: 'swap-horizontal-outline', label: 'Shift', value: job.shift || 'General' },
+    { key: 'distance', icon: 'location-outline', label: 'Location', value: job.location },
   ];
 
   return (
@@ -99,7 +158,19 @@ export default function JobDetailScreen() {
               >
                 <Ionicons name="chevron-back" size={22} color={colors.white} />
               </Pressable>
-              {job.factory ? <EmployerMark size={44} dark /> : null}
+              <Pressable
+                onPress={handleToggleSave}
+                accessibilityRole="button"
+                accessibilityLabel={saved ? 'Remove from saved' : 'Save this job'}
+                hitSlop={8}
+                style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.7 }]}
+              >
+                <Ionicons
+                  name={saved ? 'bookmark' : 'bookmark-outline'}
+                  size={20}
+                  color={saved ? colors.accent : colors.white}
+                />
+              </Pressable>
             </View>
 
             <View style={styles.heroBody}>
@@ -117,7 +188,7 @@ export default function JobDetailScreen() {
                     color="rgba(255,255,255,0.75)"
                     importantForAccessibility="no"
                   />
-                  <Text style={styles.metaText}>{`${job.location} · ${job.distanceKm} km`}</Text>
+                  <Text style={styles.metaText}>{job.location}</Text>
                 </View>
                 <View style={styles.metaItem}>
                   <Ionicons
@@ -152,6 +223,13 @@ export default function JobDetailScreen() {
             </GlassSurface>
           </LinearGradient>
         </Animated.View>
+
+        {/* Transparent Rule-Based Match Reasons */}
+        {match ? (
+          <Animated.View entering={enter.fadeUp(40)} style={styles.section}>
+            <MatchReasons match={match} />
+          </Animated.View>
+        ) : null}
 
         {/* Key facts */}
         <Animated.View entering={enter.fadeUp(60)} style={styles.facts}>
@@ -197,7 +275,7 @@ export default function JobDetailScreen() {
           <SectionHeader title="SKILLS YOU NEED" />
           <View style={styles.chipWrap}>
             {job.skillIds.map((skillId) => {
-              const skill = skillById(skillId);
+              const skill = resolveSkill(skillId);
               if (!skill) return null;
               return <SkillChip key={skillId} skill={skill} />;
             })}
@@ -209,36 +287,41 @@ export default function JobDetailScreen() {
           <SectionHeader title="ABOUT THIS JOB" />
           <Text style={styles.body}>{job.description}</Text>
 
-          <ThreadDivider style={styles.divider} />
-
-          <SectionHeader title="YOUR WORK" />
-          {job.responsibilities.map((duty) => (
-            <View key={duty} style={styles.dutyRow}>
-              <View style={styles.dutyKnot} importantForAccessibility="no" />
-              <Text style={styles.dutyText}>{duty}</Text>
-            </View>
-          ))}
+          {job.responsibilities && job.responsibilities.length > 0 ? (
+            <>
+              <ThreadDivider style={styles.divider} />
+              <SectionHeader title="YOUR WORK" />
+              {job.responsibilities.map((duty) => (
+                <View key={duty} style={styles.dutyRow}>
+                  <View style={styles.dutyKnot} importantForAccessibility="no" />
+                  <Text style={styles.dutyText}>{duty}</Text>
+                </View>
+              ))}
+            </>
+          ) : null}
         </Animated.View>
 
         {/* Contact */}
-        <Animated.View entering={enter.fadeUp(200)} style={styles.section}>
-          <SectionHeader title="CONTACT PERSON" />
-          <View
-            accessible
-            accessibilityRole="text"
-            accessibilityLabel={`Contact ${job.contact.name}, ${job.contact.role}, ${job.contact.phone}`}
-            style={styles.contactCard}
-          >
-            <View style={styles.contactAvatar} importantForAccessibility="no">
-              <Text style={styles.contactInitials}>{initialsOf(job.contact.name)}</Text>
+        {job.contact && job.contact.name ? (
+          <Animated.View entering={enter.fadeUp(200)} style={styles.section}>
+            <SectionHeader title="CONTACT PERSON" />
+            <View
+              accessible
+              accessibilityRole="text"
+              accessibilityLabel={`Contact ${job.contact.name}, ${job.contact.role}, ${job.contact.phone}`}
+              style={styles.contactCard}
+            >
+              <View style={styles.contactAvatar} importantForAccessibility="no">
+                <Text style={styles.contactInitials}>{initialsOf(job.contact.name)}</Text>
+              </View>
+              <View style={styles.contactInfo}>
+                <Text style={styles.contactName}>{job.contact.name}</Text>
+                <Text style={styles.contactRole}>{job.contact.role}</Text>
+                <Text style={styles.contactPhone}>{job.contact.phone}</Text>
+              </View>
             </View>
-            <View style={styles.contactInfo}>
-              <Text style={styles.contactName}>{job.contact.name}</Text>
-              <Text style={styles.contactRole}>{job.contact.role}</Text>
-              <Text style={styles.contactPhone}>{job.contact.phone}</Text>
-            </View>
-          </View>
-        </Animated.View>
+          </Animated.View>
+        ) : null}
       </ScrollView>
 
       {/* Sticky call / apply bar */}
@@ -251,16 +334,19 @@ export default function JobDetailScreen() {
           { paddingBottom: insets.bottom > 0 ? insets.bottom + spacing.sm : spacing.lg },
         ]}
       >
-        <PrimaryButton
-          label="CALL NOW"
-          onPress={() => callWorker({ name: job.contact.name, phone: job.contact.phone })}
-          icon={<Ionicons name="call" size={20} color={colors.white} />}
-          style={styles.callAction}
-        />
+        {job.contact?.phone ? (
+          <PrimaryButton
+            label="CALL NOW"
+            onPress={() => callWorker({ name: job.contact.name, phone: job.contact.phone })}
+            icon={<Ionicons name="call" size={20} color={colors.white} />}
+            style={styles.callAction}
+          />
+        ) : null}
         <SecondaryButton
-          label="APPLY"
-          onPress={() => Alert.alert('Application sent', `${job.contact.name} will call you back.`)}
-          style={styles.applyAction}
+          label={applying ? 'APPLYING…' : 'APPLY'}
+          disabled={applying}
+          onPress={handleApply}
+          style={job.contact?.phone ? styles.applyAction : styles.fullAction}
         />
       </GlassSurface>
     </Screen>
@@ -414,6 +500,7 @@ const styles = StyleSheet.create({
   },
   callAction: { flex: 1.6, paddingHorizontal: spacing.md, minHeight: 56 },
   applyAction: { flex: 1, paddingHorizontal: spacing.md, minHeight: 56 },
+  fullAction: { flex: 1, paddingHorizontal: spacing.md, minHeight: 56 },
 
   /* Not found */
   notFound: {

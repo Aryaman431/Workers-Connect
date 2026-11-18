@@ -1,14 +1,23 @@
-import React from 'react';
-import { Tabs } from 'expo-router';
+import React, { useEffect } from 'react';
+import { Tabs, router } from 'expo-router';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassTabBar } from '../../components';
+import { useAuth } from '../../state/AuthProvider';
 import { colors, typography } from '../../theme';
 
 /** Worker mode tab bar — Home, Skills, Profile. */
 export default function WorkerTabsLayout() {
   const insets = useSafeAreaInsets();
+  const { status, role } = useAuth();
+
+  // Only workers may stay in this tab group; everyone else bounces to /role.
+  useEffect(() => {
+    if (status === 'ready' && role !== 'worker') {
+      router.replace('/role');
+    }
+  }, [status, role]);
 
   return (
     <Tabs

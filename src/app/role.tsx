@@ -7,17 +7,39 @@ import { RoleCard, Screen, TextilePattern } from '../components';
 import { colors, spacing, typography } from '../theme';
 import { enter } from '../theme/motion';
 import { useAppState, type Role } from '../state/AppContext';
+import { useAuth } from '../state/AuthProvider';
+import { setRole as setRoleService } from '../services/profiles.service';
+import { toAppError } from '../lib/errors';
 
 export default function RoleScreen() {
   const { setRole } = useAppState();
+  const { session, setPendingRole, refreshProfile } = useAuth();
   const [selected, setSelected] = useState<Role | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const choose = (role: Role) => {
     if (selected) return;
     setSelected(role);
+    setPendingRole(role);
     setRole(role);
+
+    if (session) {
+      // Signed in: persist the role on the profile, refresh, then route.
+      setRoleService(role)
+        .then(() => refreshProfile())
+        .then(() => {
+          router.replace(role === 'worker' ? '/worker-tabs/home' : '/employer-tabs/search');
+        })
+        .catch((cause: unknown) => {
+          setError(toAppError(cause).message);
+          setSelected(null);
+        });
+      return;
+    }
+
+    // No session yet: carry the choice into signup as metadata.
     setTimeout(() => {
-      router.replace(role === 'worker' ? '/worker-tabs/home' : '/employer-tabs/search');
+      router.replace('/signup');
     }, 300);
   };
 
@@ -55,6 +77,12 @@ export default function RoleScreen() {
             onPress={() => choose('employer')}
           />
         </Animated.View>
+
+        {error ? (
+          <Text style={styles.error} accessibilityRole="alert">
+            {error}
+          </Text>
+        ) : null}
       </ScrollView>
     </Screen>
   );
@@ -67,4 +95,5 @@ const styles = StyleSheet.create({
   title: { ...typography.h1, color: colors.dark },
   subtitle: { ...typography.body, color: colors.muted },
   cards: { gap: spacing.lg },
+  error: { ...typography.label, color: colors.danger, textAlign: 'center' },
 });

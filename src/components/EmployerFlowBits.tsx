@@ -7,7 +7,8 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { colors, radius, shadows, spacing, typography } from '../theme';
 import { layoutSoft, usePressScale } from '../theme/motion';
-import { skillById, type IconLib, type Worker } from '../data/mockData';
+import { skillById, type IconLib } from '../data/mockData';
+import type { Worker } from '../lib/types';
 import { AppIcon } from './AppIcon';
 import { Avatar } from './Avatar';
 import { StatusBadge } from './StatusBadge';
@@ -61,7 +62,8 @@ export function EmployerWorkerCard({ worker, onView, saved = false, onToggleSave
             {worker.name}
           </Text>
           <Text style={styles.cardMeta} numberOfLines={1}>
-            {worker.yearsExperience} yrs experience · {worker.distanceKm.toFixed(1)} km
+            {worker.yearsExperience} yrs experience
+            {worker.distanceKm != null ? ` · ${worker.distanceKm.toFixed(1)} km` : ''}
           </Text>
         </View>
         {onToggleSave ? (

@@ -1,59 +1,57 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
 
 import { Screen, SearchBar, SectionHeader, SpeakerButton, SkillCard, TextilePattern } from '../../components';
-import {
-  EmptyState,
-  EmployerMark,
-  EmployerWorkerCard,
-  HeroStatusBar,
-  SampleCaption,
-} from '../../components/EmployerFlowBits';
+import { EmptyState, EmployerMark, HeroStatusBar } from '../../components/EmployerFlowBits';
+import { MatchedWorkerCard } from '../../components/MatchedWorkerCard';
 import { colors, radius, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
-import { skillById, skills, workers } from '../../data/mockData';
 import { useAppState } from '../../state/AppContext';
+import { useSkills } from '../../hooks/useSkills';
+import { useSavedWorkers } from '../../hooks/useSaved';
+import { useWorkerSearch } from '../../hooks/useWorkerSearch';
 
 /** Keeps the last card clear of the floating tab bar (64 + inset). */
 const TAB_BAR_CLEARANCE = 112;
 
 export default function EmployerSearchScreen() {
   const insets = useSafeAreaInsets();
-  const { selectedSkills, toggleSkill, savedWorkerIds, toggleSaved } = useAppState();
+  const { selectedSkills, toggleSkill } = useAppState();
   const [query, setQuery] = useState('');
 
-  const trimmed = query.trim().toLowerCase();
+  const { skills } = useSkills();
+  const { workers: savedList, toggle: toggleSave, error: savedError } = useSavedWorkers();
+  const savedWorkerIds = useMemo(() => savedList.map((worker) => worker.id), [savedList]);
 
-  const results = useMemo(() => {
-    const matched = workers.filter((worker) => {
-      const skillMatch =
-        selectedSkills.length === 0 || worker.skills.some((id) => selectedSkills.includes(id));
-      if (!skillMatch) return false;
-      if (trimmed.length === 0) return true;
-      const skillLabels = worker.skills.map((id) => skillById(id)?.label.toLowerCase() ?? '');
-      const haystack = [worker.name.toLowerCase(), worker.location.toLowerCase(), ...skillLabels].join(' ');
-      return haystack.includes(trimmed);
-    });
-    // Available workers lead the list; busy workers follow, dimmed.
-    return matched.slice().sort((a, b) => Number(b.available) - Number(a.available));
-  }, [selectedSkills, trimmed]);
+  const trimmed = query.trim();
+
+  const { workers, loading, error, hasMore, loadMore, refetch } = useWorkerSearch({
+    filters: {
+      skillIds: selectedSkills,
+      query: trimmed,
+    },
+  });
 
   const heading = useMemo(() => {
     if (trimmed.length > 0) return 'Search results';
     if (selectedSkills.length === 1) {
-      const skill = skillById(selectedSkills[0]);
+      const skill = skills.find((entry) => entry.id === selectedSkills[0]);
       return skill ? `${skill.label} workers` : 'Matched workers';
     }
     if (selectedSkills.length > 1) return 'Matched workers';
     return 'Available workers';
-  }, [trimmed, selectedSkills]);
+  }, [trimmed, selectedSkills, skills]);
 
   const clearFilters = () => {
     setQuery('');
     selectedSkills.forEach((id) => toggleSkill(id));
+  };
+
+  const handleToggleSave = (workerId: string) => {
+    toggleSave(workerId).catch(() => undefined);
   };
 
   return (
@@ -83,7 +81,7 @@ export default function EmployerSearchScreen() {
 
         {/* Search bar overlapping the hero edge */}
         <Animated.View entering={enter.fadeUp(90)} style={styles.searchWrap}>
-          <SearchBar value={query} onChangeText={setQuery} placeholder="Search worker or skill…" />
+          <SearchBar value={query} onChangeText={setQuery} placeholder="Search worker or location" />
         </Animated.View>
 
         {/* Skill picker */}
@@ -113,12 +111,24 @@ export default function EmployerSearchScreen() {
             <Text style={styles.resultsTitle} accessibilityRole="header">
               {heading}
             </Text>
-            <View style={styles.countPill} accessibilityLabel={`${results.length} workers found`}>
-              <Text style={styles.countText}>{results.length}</Text>
+            <View style={styles.countPill} accessibilityLabel={`${workers.length} workers found`}>
+              <Text style={styles.countText}>{workers.length}</Text>
             </View>
           </View>
 
-          {results.length === 0 ? (
+          {loading ? (
+            <View style={styles.stateBox}>
+              <ActivityIndicator color={colors.primary} size="large" />
+            </View>
+          ) : error ? (
+            <EmptyState
+              icon={{ lib: 'Ionicons', name: 'cloud-offline-outline' }}
+              title="Could not load workers"
+              message={error.message}
+              actionLabel="Try again"
+              onAction={refetch}
+            />
+          ) : workers.length === 0 ? (
             <EmptyState
               icon={{ lib: 'Ionicons', name: 'search' }}
               title="No workers match"
@@ -128,22 +138,41 @@ export default function EmployerSearchScreen() {
             />
           ) : (
             <View style={styles.resultsList}>
-              {results.map((worker, index) => (
-                <EmployerWorkerCard
+              {workers.map((worker, index) => (
+                <MatchedWorkerCard
                   key={worker.id}
                   worker={worker}
                   index={index}
                   saved={savedWorkerIds.includes(worker.id)}
-                  onToggleSave={() => toggleSaved(worker.id)}
+                  onToggleSave={() => handleToggleSave(worker.id)}
                   onView={() => router.push(`/worker/${worker.id}`)}
                 />
               ))}
-              <SampleCaption text="Sample profiles for demonstration." />
+              {hasMore ? (
+                <SecondaryLoadMore loading={loading} onPress={loadMore} />
+              ) : null}
+              {savedError ? (
+                <Text style={styles.saveError} numberOfLines={2}>
+                  {savedError.message}
+                </Text>
+              ) : null}
             </View>
           )}
         </Animated.View>
       </ScrollView>
     </Screen>
+  );
+}
+
+function SecondaryLoadMore({ loading, onPress }: { loading: boolean; onPress: () => void }) {
+  return (
+    <Text
+      onPress={loading ? undefined : onPress}
+      accessibilityRole="button"
+      style={styles.loadMore}
+    >
+      {loading ? 'Loading…' : 'Load more workers'}
+    </Text>
   );
 }
 
@@ -186,4 +215,13 @@ const styles = StyleSheet.create({
   },
   countText: { ...typography.caption, color: colors.primaryDark, fontWeight: '800' },
   resultsList: { gap: spacing.lg },
+  stateBox: { paddingVertical: spacing.xxxl, alignItems: 'center' },
+  loadMore: {
+    ...typography.label,
+    color: colors.primary,
+    textAlign: 'center',
+    minHeight: 44,
+    paddingVertical: spacing.sm,
+  },
+  saveError: { ...typography.caption, color: colors.danger, textAlign: 'center' },
 });

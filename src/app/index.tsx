@@ -10,30 +10,62 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import { Screen, TextilePattern } from '../components';
+import { useAuth } from '../state/AuthProvider';
 import { colors, spacing, typography } from '../theme';
 
 const SPLASH_MS = 1400;
+/** Max extra wait for the auth bootstrap to resolve past the splash. */
+const AUTH_WAIT_MS = 3000;
+const POLL_MS = 150;
 
-/** App splash: animated logo mark, accent line, wordmark, then auto-advance. */
+/**
+ * App splash: animated logo mark, accent line, wordmark, then auto-advance.
+ *
+ * Navigation waits for the auth bootstrap (`status === 'ready'`) — polling
+ * up to ~3s past the splash — then targets:
+ * - no session           → /onboarding
+ * - session + role       → worker home / employer search
+ * - session, no role yet → /role
+ */
 export default function SplashScreen() {
   const mark = useSharedValue(0);
   const line = useSharedValue(0);
   const word = useSharedValue(0);
   const navigated = useRef(false);
+  const { status, session, role } = useAuth();
 
   useEffect(() => {
     mark.value = withTiming(1, { duration: 400 });
     line.value = withDelay(320, withTiming(1, { duration: 500 }));
     word.value = withDelay(520, withSequence(withTiming(1, { duration: 420 })));
 
-    const timer = setTimeout(() => {
-      if (navigated.current) return;
-      navigated.current = true;
-      router.replace('/onboarding');
-    }, SPLASH_MS);
+    const startedAt = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
-    return () => clearTimeout(timer);
-  }, [line, mark, word]);
+    const attempt = () => {
+      if (navigated.current) return;
+      if (status === 'booting' && Date.now() - startedAt < AUTH_WAIT_MS) {
+        // Still booting — poll until AuthProvider resolves (max ~3s).
+        timer = setTimeout(attempt, POLL_MS);
+        return;
+      }
+      navigated.current = true;
+      if (!session) {
+        router.replace('/onboarding');
+      } else if (!role) {
+        router.replace('/role');
+      } else if (role === 'worker') {
+        router.replace('/worker-tabs/home');
+      } else {
+        router.replace('/employer-tabs/search');
+      }
+    };
+
+    timer = setTimeout(attempt, SPLASH_MS);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [line, mark, word, role, session, status]);
 
   const markStyle = useAnimatedStyle(() => ({
     opacity: mark.value,
