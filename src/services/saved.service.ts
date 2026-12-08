@@ -1,9 +1,9 @@
 /**
  * Saved jobs (worker side) and saved workers (employer side).
  *
- * Toggles do an exists-check first (select → delete or insert) so the call
- * returns the new saved state. Embeds use FK-column targets:
- * `job:job_id(...)` / `worker:worker_id(...)` (M2O, aliased).
+ * Toggles do an exists-check first (select → delete or upsert) so the call
+ * returns the new saved state without throwing duplicate key errors. Embeds use
+ * explicit FK targets so PostgREST resolves `profiles` unambiguously.
  */
 
 import { toAppError } from '../lib/errors';
@@ -15,7 +15,7 @@ const SAVED_JOB_SELECT =
   '*, job:job_id(*, employers:employer_id(company_name), job_skills(skill_id), job_contacts(contact_name,contact_title,contact_phone))';
 
 const SAVED_WORKER_SELECT =
-  '*, worker:worker_id(profiles(full_name, avatar_url, location), worker_skills(skill_id), worker_contacts(phone))';
+  '*, worker:worker_id(*, profiles!workers_profile_id_fkey(full_name, avatar_url, location), worker_skills(skill_id), worker_contacts(phone))';
 
 /** True when the signed-in worker already saved this job. */
 export async function isJobSaved(jobId: string): Promise<boolean> {
@@ -58,7 +58,12 @@ export async function toggleSavedJob(jobId: string): Promise<boolean> {
       return false;
     }
 
-    const { error } = await sb.from('saved_jobs').insert({ worker_id: workerId, job_id: jobId });
+    const { error } = await sb
+      .from('saved_jobs')
+      .upsert(
+        { worker_id: workerId, job_id: jobId },
+        { onConflict: 'worker_id,job_id', ignoreDuplicates: true }
+      );
     if (error) throw toAppError(error);
     return true;
   } catch (error) {
@@ -109,7 +114,12 @@ export async function toggleSavedWorker(workerId: string): Promise<boolean> {
       return false;
     }
 
-    const { error } = await sb.from('saved_workers').insert({ employer_id: employerId, worker_id: workerId });
+    const { error } = await sb
+      .from('saved_workers')
+      .upsert(
+        { employer_id: employerId, worker_id: workerId },
+        { onConflict: 'employer_id,worker_id', ignoreDuplicates: true }
+      );
     if (error) throw toAppError(error);
     return true;
   } catch (error) {

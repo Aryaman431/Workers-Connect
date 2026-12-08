@@ -21,7 +21,7 @@ export default function WorkerTabsLayout() {
 
   return (
     <Tabs
-      tabBar={GlassTabBar}
+      tabBar={(props) => <GlassTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
@@ -48,7 +48,11 @@ export default function WorkerTabsLayout() {
           title: 'Home',
           tabBarAccessibilityLabel: 'Home',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'home' : 'home-outline'} size={24} color={color} />
+            <Ionicons
+              name={focused ? 'home' : 'home-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />
@@ -58,7 +62,11 @@ export default function WorkerTabsLayout() {
           title: 'Skills',
           tabBarAccessibilityLabel: 'Skills',
           tabBarIcon: ({ color, focused }) => (
-            <MaterialCommunityIcons name={focused ? 'view-grid' : 'view-grid-outline'} size={24} color={color} />
+            <MaterialCommunityIcons
+              name={focused ? 'view-grid' : 'view-grid-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />
@@ -68,7 +76,11 @@ export default function WorkerTabsLayout() {
           title: 'Profile',
           tabBarAccessibilityLabel: 'Profile',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person' : 'person-outline'} size={24} color={color} />
+            <Ionicons
+              name={focused ? 'person' : 'person-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />

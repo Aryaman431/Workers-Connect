@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import Animated, { useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -26,10 +26,17 @@ import type { Skill } from '../../lib/types';
 const TAB_CLEARANCE = 112;
 
 export default function WorkerHomeScreen() {
-  const { profile: authProfile } = useAuth();
-  const { profile, setAvailability } = useProfile();
+  const { profile: authProfile, refreshProfile } = useAuth();
+  const { profile, setAvailability, refresh } = useProfile();
   const { skills } = useSkills();
   const { jobs, loading, error, refetch } = useJobs({});
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile().catch(() => undefined);
+      refresh().catch(() => undefined);
+    }, [refreshProfile, refresh])
+  );
 
   const worker = profile?.worker;
   const available = worker?.isAvailable ?? true;

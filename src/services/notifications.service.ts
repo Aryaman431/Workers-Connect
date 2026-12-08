@@ -56,9 +56,8 @@ export async function markAllRead(): Promise<void> {
 
 /**
  * Subscribes to INSERTs on `notifications` for `profileId`.
- * Returns an unsubscribe function. Throws synchronously when Supabase is not
- * configured — callers (useNotifications) catch that and fall back to polling.
- * `onError` fires for async channel failures (CHANNEL_ERROR / TIMED_OUT).
+ * Uses a unique channel topic per subscription so concurrent hooks or Fast
+ * Refresh never reuse an already-subscribed channel instance.
  */
 export function subscribeToNotifications(
   profileId: string,
@@ -66,7 +65,8 @@ export function subscribeToNotifications(
   onError?: () => void
 ): () => void {
   const sb = getSupabase(); // throws ConfigError when unconfigured
-  const channel = sb.channel(`notifications:${profileId}`);
+  const topic = `notifications:${profileId}:${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const channel = sb.channel(topic);
 
   channel.on(
     'postgres_changes',
@@ -77,8 +77,6 @@ export function subscribeToNotifications(
   );
 
   channel.subscribe((status) => {
-    // String-compare so we don't need realtime-js's enum import (values are
-    // plain strings at runtime).
     const value = String(status);
     if (value === 'CHANNEL_ERROR' || value === 'TIMED_OUT') {
       onError?.();

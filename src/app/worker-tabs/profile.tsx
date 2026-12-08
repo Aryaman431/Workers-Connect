@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -50,10 +50,17 @@ function InfoCard({ icon, label, value }: InfoCardProps) {
 
 export default function WorkerProfileScreen() {
   const { language, setLanguage } = useAppState();
-  const { profile: authProfile, signOut } = useAuth();
-  const { profile, loading, setAvailability } = useProfile();
+  const { profile: authProfile, refreshProfile, signOut } = useAuth();
+  const { profile, loading, setAvailability, refresh } = useProfile();
   const { skills } = useSkills();
   const [toggleError, setToggleError] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      refreshProfile().catch(() => undefined);
+      refresh().catch(() => undefined);
+    }, [refreshProfile, refresh])
+  );
 
   const worker = profile?.worker;
   const available = worker?.isAvailable ?? true;

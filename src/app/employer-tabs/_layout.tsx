@@ -21,7 +21,7 @@ export default function EmployerTabsLayout() {
 
   return (
     <Tabs
-      tabBar={GlassTabBar}
+      tabBar={(props) => <GlassTabBar {...props} />}
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
@@ -47,7 +47,9 @@ export default function EmployerTabsLayout() {
         options={{
           title: 'Search',
           tabBarAccessibilityLabel: 'Search workers',
-          tabBarIcon: ({ color }) => <Ionicons name="search" size={24} color={color} />,
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="search" size={24} color={typeof color === 'string' ? color : undefined} />
+          ),
         }}
       />
       <Tabs.Screen
@@ -56,7 +58,11 @@ export default function EmployerTabsLayout() {
           title: 'Jobs',
           tabBarAccessibilityLabel: 'My job posts',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'briefcase' : 'briefcase-outline'} size={24} color={color} />
+            <Ionicons
+              name={focused ? 'briefcase' : 'briefcase-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />
@@ -66,7 +72,11 @@ export default function EmployerTabsLayout() {
           title: 'Saved',
           tabBarAccessibilityLabel: 'Saved workers',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'bookmark' : 'bookmark-outline'} size={24} color={color} />
+            <Ionicons
+              name={focused ? 'bookmark' : 'bookmark-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />
@@ -76,7 +86,11 @@ export default function EmployerTabsLayout() {
           title: 'Profile',
           tabBarAccessibilityLabel: 'Account and settings',
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? 'person-circle' : 'person-circle-outline'} size={24} color={color} />
+            <Ionicons
+              name={focused ? 'person-circle' : 'person-circle-outline'}
+              size={24}
+              color={typeof color === 'string' ? color : undefined}
+            />
           ),
         }}
       />

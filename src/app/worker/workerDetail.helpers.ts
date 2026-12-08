@@ -47,7 +47,7 @@ export async function fetchWorkerDetail(profileId: string): Promise<WorkerDetail
     const { data, error } = await getSupabase()
       .from('workers')
       .select(
-        '*, worker_skills(skill_id), worker_contacts(phone), profiles:profile_id(full_name, location, avatar_url, language)'
+        '*, worker_skills(skill_id), worker_contacts(phone), profiles!workers_profile_id_fkey(full_name, location, avatar_url, language)'
       )
       .eq('profile_id', profileId)
       .maybeSingle();

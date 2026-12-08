@@ -2,6 +2,7 @@ import React from 'react';
 import type { ColorValue } from 'react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { usePathname, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { absoluteFill, colors, glass, spacing, typography } from '../theme';
@@ -11,6 +12,8 @@ const BAR_HEIGHT = 64;
 const ICON_SIZE = 24;
 /** Icon → label gap, matching the old `tabBarLabelStyle: { marginTop: 2 }`. */
 const STACK_GAP = 2;
+
+const EMPLOYER_TABS = new Set(['search', 'jobs', 'saved', 'account']);
 
 type TabRoute = { key: string; name: string };
 
@@ -36,8 +39,8 @@ type TabPressEvent = { type: 'tabPress'; target: string; canPreventDefault: true
 export type GlassTabBarProps = {
   state: { index: number; routes: readonly TabRoute[] };
   descriptors: Record<string, { options: TabBarOptions }>;
-  navigation: {
-    navigate: (name: string) => void;
+  navigation?: {
+    navigate?: (name: string) => void;
     /** Optional: mirrors the default bar's preventable `tabPress` event. */
     emit?: (event: TabPressEvent) => { defaultPrevented: boolean };
   };
@@ -57,6 +60,8 @@ export type GlassTabBarProps = {
  */
 export function GlassTabBar({ state, descriptors, navigation }: GlassTabBarProps) {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const pathname = usePathname();
 
   return (
     <View
@@ -80,20 +85,30 @@ export function GlassTabBar({ state, descriptors, navigation }: GlassTabBarProps
       <View style={styles.row}>
         {state.routes.map((route, index) => {
           const focused = index === state.index;
-          const { options } = descriptors[route.key];
+          const options = descriptors?.[route.key]?.options ?? {};
           const label = options.title ?? route.name;
           const color = focused ? colors.primary : colors.muted;
 
           const onPress = () => {
             // Mirrors the default bar: emit a preventable `tabPress`, ignore
             // presses on the focused tab, otherwise switch routes.
-            const event = navigation.emit?.({
+            const event = navigation?.emit?.({
               type: 'tabPress',
               target: route.key,
               canPreventDefault: true,
             });
             if (focused || event?.defaultPrevented) return;
-            navigation.navigate(route.name);
+
+            if (navigation?.navigate) {
+              navigation.navigate(route.name);
+              return;
+            }
+
+            const group =
+              pathname.startsWith('/employer-tabs') || EMPLOYER_TABS.has(route.name)
+                ? '/employer-tabs'
+                : '/worker-tabs';
+            router.replace(`${group}/${route.name}` as never);
           };
 
           return (

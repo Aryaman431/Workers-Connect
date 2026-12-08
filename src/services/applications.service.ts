@@ -15,7 +15,7 @@
  * time from the pure `matching` engine — no server-side scoring.
  */
 
-import { toAppError } from '../lib/errors';
+import { AppError, toAppError } from '../lib/errors';
 import { parseOrThrow, applicationSchema } from '../lib/validation';
 import { getSupabase } from '../lib/supabase';
 import type { ApplicationRowWithJob, ApplicationRowWithWorker, ApplicationStatus } from '../lib/types';
@@ -33,7 +33,21 @@ export async function apply(jobId: string, note: string | undefined, match: Matc
   const parsed = parseOrThrow(applicationSchema, { coverNote: note });
   try {
     const workerId = await requireUserId();
-    const { data, error } = await getSupabase()
+    const sb = getSupabase();
+
+    const { data: activeExisting, error: checkError } = await sb
+      .from('applications')
+      .select('id')
+      .eq('job_id', jobId)
+      .eq('worker_id', workerId)
+      .neq('status', 'withdrawn')
+      .maybeSingle();
+    if (checkError) throw toAppError(checkError);
+    if (activeExisting) {
+      throw new AppError('conflict', 'You have already applied to this job.');
+    }
+
+    const { data, error } = await sb
       .from('applications')
       .insert({
         job_id: jobId,
@@ -67,13 +81,14 @@ export async function myList(): Promise<ApplicationRowWithJob[]> {
   }
 }
 
-/** Applicants for a job (newest first) with the applicant's profile embed. */
+/** Active applicants for a job (newest first, excluding withdrawn rows). */
 export async function listForJob(jobId: string): Promise<ApplicationRowWithWorker[]> {
   try {
     const { data, error } = await getSupabase()
       .from('applications')
       .select(FOR_JOB_SELECT)
       .eq('job_id', jobId)
+      .neq('status', 'withdrawn')
       .order('created_at', { ascending: false });
     if (error) throw toAppError(error);
     return (data ?? []) as unknown as ApplicationRowWithWorker[];

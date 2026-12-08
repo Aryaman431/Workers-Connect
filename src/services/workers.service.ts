@@ -2,12 +2,10 @@
  * Worker directory queries (employer side).
  *
  * PostgREST embeds used (see `WORKER_SELECT`):
- * - `profiles!inner(full_name, avatar_url, location)` — M2O via the FK
- *   column target; `!inner` drops workers whose profile is missing or
- *   RLS-hidden, and gives us the name/avatar/location for cards and search.
- *   (This is the extra profiles embed beyond the spec's worker embeds —
- *   flagged as an assumption: worker search needs `profiles(full_name,
- *   avatar_url, location)`.)
+ * - `profiles!workers_profile_id_fkey!inner(full_name, avatar_url, location)` —
+ *   M2O via the explicit FK constraint; `!inner` drops workers whose profile
+ *   is missing or RLS-hidden, and gives us the name/avatar/location for cards
+ *   and search.
  * - `worker_skills(skill_id)` — O2M (array).
  * - `worker_contacts(phone)` — O2O → object or null.
  *
@@ -26,7 +24,7 @@ import type { WorkerRowWithEmbeds } from '../lib/types';
 import type { WorkerFilters } from './matching';
 
 const WORKER_SELECT =
-  '*, profiles!inner(full_name, avatar_url, location), worker_skills(skill_id), worker_contacts(phone)';
+  '*, profiles!workers_profile_id_fkey!inner(full_name, avatar_url, location), worker_skills(skill_id), worker_contacts(phone)';
 
 export type WorkerRange = { from: number; to: number };
 

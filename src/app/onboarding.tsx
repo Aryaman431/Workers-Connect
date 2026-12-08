@@ -41,7 +41,7 @@ const PANELS: Panel[] = [
 export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const [index, setIndex] = useState(0);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   const isLast = index === PANELS.length - 1;
 
@@ -91,7 +91,7 @@ export default function OnboardingScreen() {
         scrollEventThrottle={16}
         style={styles.pager}
       >
-        {PANELS.map((panel, i) => (
+        {PANELS.map((panel) => (
           <View key={panel.headline} style={[styles.panel, { width }]}>
             <Visual kind={panel.visual} gradient={panel.gradient} />
             <Animated.View entering={enter.fadeUp(120)} style={styles.copy}>

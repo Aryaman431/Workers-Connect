@@ -84,16 +84,45 @@ export async function updateMyProfile(patch: ProfilePatch): Promise<MyProfile | 
     }
 
     if (patch.worker) {
+      const workerUpdate: Record<string, unknown> = { profile_id: userId };
+      if (patch.worker.yearsExperience !== undefined) {
+        workerUpdate['years_experience'] = patch.worker.yearsExperience;
+      }
+      if (patch.worker.bio !== undefined) workerUpdate['bio'] = patch.worker.bio;
+      if (patch.worker.preferredShift !== undefined) {
+        workerUpdate['preferred_shift'] = patch.worker.preferredShift;
+      }
+      if (patch.worker.isAvailable !== undefined) {
+        workerUpdate['is_available'] = patch.worker.isAvailable;
+      }
+      if (patch.worker.availabilityWindow !== undefined) {
+        workerUpdate['availability_window'] = patch.worker.availabilityWindow;
+      }
+
       const { error } = await sb
         .from('workers')
-        .upsert({ profile_id: userId, ...patch.worker }, { onConflict: 'profile_id' });
+        .upsert(workerUpdate, { onConflict: 'profile_id' });
       if (error) throw toAppError(error);
     }
 
     if (patch.employer) {
+      const employerUpdate: Record<string, unknown> = { profile_id: userId };
+      if (patch.employer.companyName !== undefined) {
+        employerUpdate['company_name'] = patch.employer.companyName;
+      }
+      if (patch.employer.companyDescription !== undefined) {
+        employerUpdate['company_description'] = patch.employer.companyDescription;
+      }
+      if (patch.employer.logoUrl !== undefined) {
+        employerUpdate['logo_url'] = patch.employer.logoUrl;
+      }
+      if (patch.employer.website !== undefined) {
+        employerUpdate['website'] = patch.employer.website;
+      }
+
       const { error } = await sb
         .from('employers')
-        .upsert({ profile_id: userId, ...patch.employer }, { onConflict: 'profile_id' });
+        .upsert(employerUpdate, { onConflict: 'profile_id' });
       if (error) throw toAppError(error);
     }
 
@@ -129,27 +158,71 @@ export async function setWorkerAvailability(
   }
 }
 
+async function ensureRoleRow(userId: string, role: Role, fallbackName: string): Promise<void> {
+  const sb = getSupabase();
+  if (role === 'employer') {
+    const { error } = await sb
+      .from('employers')
+      .upsert(
+        { profile_id: userId, company_name: fallbackName },
+        { onConflict: 'profile_id', ignoreDuplicates: true }
+      );
+    if (error) throw toAppError(error);
+  } else {
+    const { error } = await sb
+      .from('workers')
+      .upsert({ profile_id: userId }, { onConflict: 'profile_id', ignoreDuplicates: true });
+    if (error) throw toAppError(error);
+  }
+}
+
 /**
- * Sets the profile role once. Roles are immutable — the server rejects a
- * change to an already-set role; we also guard client-side with a `conflict`
- * AppError so the UI can explain it before any round trip.
+ * Sets the profile role once and ensures the matching `workers` or `employers`
+ * child row exists so downstream foreign keys (such as `jobs.employer_id`) succeed.
  */
 export async function setRole(role: Role): Promise<void> {
   try {
     const userId = await requireUserId();
     const sb = getSupabase();
 
-    const { data, error } = await sb.from('profiles').select('role').eq('id', userId).maybeSingle();
+    const { data, error } = await sb
+      .from('profiles')
+      .select('role, full_name')
+      .eq('id', userId)
+      .maybeSingle();
     if (error) throw toAppError(error);
 
-    const current = (data as { role: Role | null } | null)?.role ?? null;
-    if (current === role) return;
+    const { data: authData } = await sb.auth.getUser();
+    const metaName = authData.user?.user_metadata?.['full_name'];
+    const existingName = (data as { full_name?: string } | null)?.full_name;
+    const fallbackName =
+      typeof existingName === 'string' && existingName.trim().length > 0
+        ? existingName.trim()
+        : typeof metaName === 'string' && metaName.trim().length > 0
+          ? metaName.trim()
+          : (authData.user?.email?.split('@')[0] ?? 'User');
+
+    if (!data) {
+      const { error: insertError } = await sb
+        .from('profiles')
+        .upsert({ id: userId, role, full_name: fallbackName }, { onConflict: 'id' });
+      if (insertError) throw toAppError(insertError);
+      await ensureRoleRow(userId, role, fallbackName);
+      return;
+    }
+
+    const current = (data as { role: Role | null }).role ?? null;
+    if (current === role) {
+      await ensureRoleRow(userId, role, fallbackName);
+      return;
+    }
     if (current !== null) {
       throw new AppError('conflict', 'Your role is already set and cannot be changed.');
     }
 
     const { error: updateError } = await sb.from('profiles').update({ role }).eq('id', userId);
     if (updateError) throw toAppError(updateError);
+    await ensureRoleRow(userId, role, fallbackName);
   } catch (error) {
     throw toAppError(error);
   }

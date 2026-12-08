@@ -27,7 +27,7 @@ const EMPTY: FormState = {
 };
 
 export default function WorkerProfileEditScreen() {
-  const { status: authStatus } = useAuth();
+  const { status: authStatus, refreshProfile } = useAuth();
   const { profile, loading, error, update, refresh } = useProfile();
 
   const [form, setForm] = useState<FormState>(EMPTY);
@@ -97,6 +97,7 @@ export default function WorkerProfileEditScreen() {
           bio: form.bio.trim() || null,
         },
       });
+      await refreshProfile().catch(() => undefined);
       Alert.alert('Profile updated', 'Your changes have been saved.', [
         { text: 'OK', onPress: () => (router.canGoBack() ? router.back() : router.replace('/worker-tabs/profile')) },
       ]);

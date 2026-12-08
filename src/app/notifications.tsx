@@ -66,9 +66,14 @@ export default function NotificationsScreen() {
     if (item.unread) {
       void markRead(item.id);
     }
-    // Deep link based on entity
+
+    if (item.type === 'application_received') {
+      router.push('/employer-tabs/jobs');
+      return;
+    }
+
     if (item.entityType === 'application' && item.entityId) {
-      router.push(`/applications`);
+      router.push('/applications');
     } else if (item.entityType === 'job' && item.entityId) {
       router.push(`/job/${item.entityId}`);
     }

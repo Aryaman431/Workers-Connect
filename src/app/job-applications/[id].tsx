@@ -125,6 +125,7 @@ function ApplicationCard({
   const worker = application.worker;
   const name = worker?.fullName || 'Worker';
   const openProfile = () => router.push(`/worker/${application.workerId}`);
+  const isWithdrawn = application.status === 'withdrawn';
 
   return (
     <Animated.View entering={enter.listRow(index)} style={[styles.card, shadows.card]}>
@@ -192,30 +193,32 @@ function ApplicationCard({
           <Ionicons name="call-outline" size={14} color={colors.primary} />
           <Text style={styles.phoneText}>{phone}</Text>
         </View>
-      ) : (
+      ) : !isWithdrawn ? (
         <Text style={styles.phoneHint}>Apply accepted to see contact details.</Text>
-      )}
+      ) : null}
 
-      <View style={styles.actions}>
-        <SecondaryButton
-          label="SHORTLIST"
-          disabled={application.status === 'shortlisted'}
-          onPress={() => onSetStatus(application.id, 'shortlisted')}
-          style={styles.actionBtn}
-        />
-        <SecondaryButton
-          label="REJECT"
-          disabled={application.status === 'rejected'}
-          onPress={() => onSetStatus(application.id, 'rejected')}
-          style={styles.actionBtn}
-        />
-        <PrimaryButton
-          label="ACCEPT"
-          disabled={application.status === 'accepted'}
-          onPress={() => onSetStatus(application.id, 'accepted')}
-          style={styles.actionBtn}
-        />
-      </View>
+      {!isWithdrawn ? (
+        <View style={styles.actions}>
+          <SecondaryButton
+            label="SHORTLIST"
+            disabled={application.status === 'shortlisted'}
+            onPress={() => onSetStatus(application.id, 'shortlisted')}
+            style={styles.actionBtn}
+          />
+          <SecondaryButton
+            label="REJECT"
+            disabled={application.status === 'rejected'}
+            onPress={() => onSetStatus(application.id, 'rejected')}
+            style={styles.actionBtn}
+          />
+          <PrimaryButton
+            label="ACCEPT"
+            disabled={application.status === 'accepted'}
+            onPress={() => onSetStatus(application.id, 'accepted')}
+            style={styles.actionBtn}
+          />
+        </View>
+      ) : null}
     </Animated.View>
   );
 }

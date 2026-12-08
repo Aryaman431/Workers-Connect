@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import Animated from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 
@@ -7,6 +8,7 @@ import { PrimaryButton, Screen, SpeakerButton, StatusBadge, TextilePattern } fro
 import { BigSkillCard } from '../../components/WorkerFlowBits';
 import { colors, radius, spacing, typography } from '../../theme';
 import { enter } from '../../theme/motion';
+import { useAuth } from '../../state/AuthProvider';
 import { useProfile } from '../../hooks/useProfile';
 import { useSkills } from '../../hooks/useSkills';
 import { setWorkerSkillIds } from '../../services/skills.service';
@@ -17,6 +19,7 @@ const HINT = 'Tap the skills you know';
 const TAB_CLEARANCE = 112;
 
 export default function WorkerSkillsScreen() {
+  const { refreshProfile } = useAuth();
   const { profile, refresh } = useProfile();
   const { skills, loading, error, refetch } = useSkills();
 
@@ -26,19 +29,23 @@ export default function WorkerSkillsScreen() {
   const [saved, setSaved] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // One-time hydration of the selection from the loaded profile. State
-  // updates live in the microtask (`react-hooks/set-state-in-effect` bans
-  // direct setState on the effect's synchronous path).
+  useFocusEffect(
+    useCallback(() => {
+      refresh().catch(() => undefined);
+    }, [refresh])
+  );
+
+  // Hydrate selection once `profile` has loaded.
   const hydratedRef = useRef(false);
   useEffect(() => {
-    if (hydratedRef.current || loading) return;
+    if (hydratedRef.current || !profile) return;
     hydratedRef.current = true;
-    const stored = profile?.worker?.skillIds ?? [];
+    const stored = profile.worker?.skillIds ?? [];
     queueMicrotask(() => {
       setSelected(stored);
       setHydrated(true);
     });
-  }, [loading, profile]);
+  }, [profile]);
 
   const count = selected.length;
 
@@ -61,7 +68,7 @@ export default function WorkerSkillsScreen() {
     setSaving(true);
     setSaveError(null);
     setWorkerSkillIds(profile.id, selected)
-      .then(() => refresh())
+      .then(() => Promise.all([refresh(), refreshProfile()]))
       .then(() => {
         setSaved(true);
       })
